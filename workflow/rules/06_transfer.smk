@@ -1,9 +1,19 @@
-# Step 6 — Transfer labels.                                     Owner: Role 3
-#
-# Carries GO, EC and Pfam labels from the surviving top hits onto the query, with a
-# confidence score built from TM-score / e-value and how much the top hits agree.
-#
-# In:  results/hits_masked.parquet, resources/labels.tsv
-# Out: results/predictions.parquet   query, label, label_type, score, method
-#
-# Thresholds and top_hits come from config. Tune on the dev split only.
+##### Step 6 - Transfer labels #####
+
+### Owner: Role 3 ###
+
+### Inputs ###
+
+# results/hits_masked.parquet
+# resources/labels.tsv
+
+### Outputs ###
+
+# results/predictions.parquet
+
+### Notes ###
+
+# carry GO, EC and Pfam from the top surviving hits
+# score from TM-score or e-value plus how much the top hits agree
+# number of hits that vote is in config
+# tune on the dev split only

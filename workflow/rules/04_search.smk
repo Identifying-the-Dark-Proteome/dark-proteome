@@ -1,13 +1,21 @@
-# Step 4 — Get structures and search.                           Owner: Role 2
-#
-# Runs the structural search and the sequence baseline over the same queries.
-#
-# In:  results/queries.tsv, resources/models/, resources/proteome.fasta
-# Out: results/foldseek_hits.m8   query, target, evalue, bits, alntmscore
-#      results/seq_hits.m8        query, target, evalue, bits, method
-#
-# Two things that are easy to get wrong:
-#   - TM-score is not in Foldseek's default output. Use --alignment-type 1 or add
-#     alntmscore to --format-output, or step 6 has nothing to score with.
-#   - Structure retrieval is a download. Where AlphaFold has no model, use Foldseek's
-#     ProstT5 mode rather than running ESMFold on CPU.
+##### Step 4 - Structures and search #####
+
+### Owner: Role 2 ###
+
+### Inputs ###
+
+# results/queries.tsv
+# resources/models/
+# resources/proteome.fasta
+
+### Outputs ###
+
+# results/foldseek_hits.m8
+# results/seq_hits.m8
+
+### Notes ###
+
+# foldseek for structure, diamond and hmmer for the baseline
+# TM-score is not in the default foldseek output
+# use --alignment-type 1 or add alntmscore to --format-output
+# if a query has no alphafold model use foldseek prostt5, not esmfold
