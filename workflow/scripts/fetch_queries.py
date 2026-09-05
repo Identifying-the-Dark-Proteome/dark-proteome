@@ -8,15 +8,6 @@
 # pulls sequence, labels and the alphafold model for every one of them
 # holds the known labels back in truth_labels.tsv so step 7 has something to score
 
-### Why the dark set is stratified ###
-
-# a protein can fail sequence search for two different reasons
-#   it has a real fold but no homologs, structure search should help here
-#   it is disordered, there is no structure to search with and nothing can help
-# uncharacterised proteins skew heavily to the second kind
-# so we over fetch candidates, measure mean plddt, and take half from each side
-# otherwise the dark set is all disorder and the pipeline fails for the wrong reason
-
 ### Usage ###
 
 # python workflow/scripts/fetch_queries.py --config config/config.yaml
@@ -25,7 +16,9 @@
 ### Notes ###
 
 # download only, we never run alphafold
-# --preview lists the dark candidates without downloading, look before you commit
+# both sets are fixed lists in the config, chosen once and written down
+# the dark set was picked with a one off script kept outside the repo,
+# the selection rule is recorded in the config comments
 # dark proteins have no truth labels, that is the point, step 7 skips them
 # already downloaded models are skipped, safe to rerun
 
@@ -47,7 +40,6 @@ import schema
 ### Settings ###
 
 UNIPROT = "https://rest.uniprot.org/uniprotkb/{acc}.json"
-SEARCH = "https://rest.uniprot.org/uniprotkb/search"
 ALPHAFOLD = "https://alphafold.ebi.ac.uk/api/prediction/{acc}"
 
 PAUSE = 0.2
@@ -57,10 +49,10 @@ TIMEOUT = 30
 
 ### Http ###
 
-def get_json(url, params=None):
+def get_json(url):
     for attempt in range(RETRIES):
         try:
-            r = requests.get(url, params=params, timeout=TIMEOUT)
+            r = requests.get(url, timeout=TIMEOUT)
             if r.status_code == 200:
                 return r.json()
             if r.status_code == 404:
@@ -70,14 +62,6 @@ def get_json(url, params=None):
         time.sleep(2 ** attempt)
     print(f"  gave up on {url}", file=sys.stderr)
     return None
-
-
-def uniprot_search(query, limit):
-    # returns a list of accessions matching a uniprot query string
-    r = requests.get(SEARCH, timeout=TIMEOUT,
-                     params={"query": query, "format": "list", "size": min(limit, 500)})
-    r.raise_for_status()
-    return r.text.split()[:limit]
 
 
 ### Alphafold ###
@@ -109,46 +93,6 @@ def fetch_model(acc, model_dir):
             "af_version": rec.get("latestVersion", "")}
 
 
-### Dark set selection ###
-
-def select_dark(pool, dark_cfg, model_dir):
-    # download each candidate model just to measure it, then keep a balanced set
-    cutoff = dark_cfg["plddt_split"]
-    scored = []
-    for i, acc in enumerate(pool, 1):
-        print(f"\r  measuring {i}/{len(pool)}", end="", flush=True)
-        m = fetch_model(acc, model_dir)
-        if m["has_model"] == "yes" and m["mean_plddt"] != "":
-            scored.append((acc, float(m["mean_plddt"])))
-        time.sleep(PAUSE)
-    print()
-
-    folded = sorted([s for s in scored if s[1] >= cutoff], key=lambda x: -x[1])
-    disord = sorted([s for s in scored if s[1] < cutoff], key=lambda x: x[1])
-
-    half = dark_cfg["n"] // 2
-    picked = folded[:half] + disord[:dark_cfg["n"] - half]
-
-    print(f"  pool: {len(folded)} folded (plddt >= {cutoff}), {len(disord)} disordered")
-    if len(folded) < half:
-        print(f"  only {len(folded)} folded candidates, widen the uniprot query")
-    for acc, p in picked:
-        side = "folded" if p >= cutoff else "disordered"
-        print(f"    {acc}  {p:6.2f}  {side}")
-
-    # keep the whole pool, not just the picks
-    # the folded to disordered ratio is a result worth reporting
-    chosen = {a for a, _ in picked}
-    pool_rows = [{"accession": a, "mean_plddt": p,
-                  "structure_class": "folded" if p >= cutoff else "disordered",
-                  "selected": "yes" if a in chosen else "no"}
-                 for a, p in sorted(scored, key=lambda x: -x[1])]
-    write_tsv(pool_rows, model_dir.parent / "dark_pool.tsv",
-              ["accession", "mean_plddt", "structure_class", "selected"])
-
-    return [a for a, _ in picked], dict(scored)
-
-
 ### Writers ###
 
 def write_fasta(rows, path):
@@ -175,35 +119,28 @@ def main():
     ap.add_argument("--config", required=True)
     ap.add_argument("--outdir", default="resources/queries")
     ap.add_argument("--preview", action="store_true",
-                    help="list the dark candidates and stop")
+                    help="list what would be fetched and stop")
     args = ap.parse_args()
 
     with open(args.config) as fh:
         cfg = yaml.safe_load(fh)["query_sets"]
 
-    ### Resolve the dark candidates from a uniprot query ###
+    known_accs = cfg["known"]
+    dark_accs = cfg["dark"]["accessions"]
+    cutoff = cfg.get("plddt_split", 70)
 
-    dark_cfg = cfg["dark"]
-    print("searching uniprot for dark candidates")
-    pool = uniprot_search(dark_cfg["uniprot_query"], dark_cfg["oversample"])
-    print(f"  {len(pool)} candidates in the pool")
-
+    print(f"known: {len(known_accs)}   dark: {len(dark_accs)}")
     if args.preview:
-        print("  " + " ".join(pool))
+        print("  known " + " ".join(known_accs))
+        print("  dark  " + " ".join(dark_accs))
         print("\npreview only, nothing downloaded")
-        print("a real run measures plddt for the pool and keeps a balanced half")
         return
+
+    wanted = [(a, "known") for a in known_accs] + [(a, "dark") for a in dark_accs]
 
     outdir = Path(args.outdir)
     model_dir = outdir / "models"
     model_dir.mkdir(parents=True, exist_ok=True)
-
-    ### Measure the pool, then pick a balanced set ###
-
-    dark_accs, plddt_cache = select_dark(pool, dark_cfg, model_dir)
-
-    known_accs = cfg["known"]
-    wanted = [(a, "known") for a in known_accs] + [(a, "dark") for a in dark_accs]
 
     labels, queries, truth, missing = [], [], [], []
 
@@ -220,16 +157,14 @@ def main():
         labels.append(row)
 
         model = fetch_model(acc, model_dir)
-        n_exp = schema.count_experimental(row["go_evidence"])
         p = model["mean_plddt"]
-        cutoff = cfg["dark"]["plddt_split"]
 
         queries.append({
             "accession": acc,
             "set": which,
             "has_model": model["has_model"],
             "mean_plddt": p,
-            "n_go_experimental": n_exp,
+            "n_go_experimental": schema.count_experimental(row["go_evidence"]),
             "structure_class": ("" if p == "" else
                                 "folded" if float(p) >= cutoff else "disordered"),
             # dark proteins have no answer to check against, step 7 must skip them
@@ -250,16 +185,18 @@ def main():
 
     ### Summary ###
 
-    n_known = sum(1 for q in queries if q["set"] == "known")
-    n_dark = sum(1 for q in queries if q["set"] == "dark")
     n_model = sum(1 for q in queries if q["has_model"] == "yes")
+    organisms = {r["organism"] for r in labels if r["organism"]}
     low = [q["accession"] for q in queries
-           if q["mean_plddt"] != "" and float(q["mean_plddt"]) < 70]
+           if q["mean_plddt"] != "" and float(q["mean_plddt"]) < cutoff]
 
-    print(f"\nknown: {n_known}   dark: {n_dark}   models: {n_model}/{len(queries)}")
+    print(f"\nknown: {sum(1 for q in queries if q['set'] == 'known')}   "
+          f"dark: {sum(1 for q in queries if q['set'] == 'dark')}   "
+          f"models: {n_model}/{len(queries)}")
+    print(f"organisms: {len(organisms)}")
     print(f"truth labels written for the {len(truth)} known proteins only")
     if low:
-        print(f"mean pLDDT below 70, likely disordered: {' '.join(low)}")
+        print(f"below pLDDT {cutoff}, likely disordered: {' '.join(low)}")
     if missing:
         print(f"not found: {' '.join(missing)}")
 

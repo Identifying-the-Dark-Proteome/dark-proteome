@@ -6,7 +6,7 @@
 # three figures, all from files step 1 already wrote
 #   query_set_plddt.png       structure confidence, known vs dark
 #   query_set_annotation.png  experimental GO terms, known vs dark
-#   dark_pool_plddt.png       how much of the dark pool is disordered
+#   dark_pool_plddt.png       how much of the human dark proteome is disordered
 
 ### Usage ###
 
@@ -16,8 +16,10 @@
 
 # these characterise the query set, they are not results
 # results figures belong to role 4 in step 7
-# dark_pool.tsv only exists after a fetch_queries run, that figure is skipped
-# if it is missing
+# the third figure is a survey of human uncharacterised proteins, it is NOT
+# a description of our dark set, our set is all folded by construction
+# it is kept because the folded to disordered ratio is worth reporting
+# dark_pool.tsv is optional, that figure is skipped if it is missing
 
 
 import argparse
@@ -40,7 +42,7 @@ CUTOFF = 70
 ### Load ###
 
 def read_tsv(path):
-    with open(path, newline="") as fh:
+    with open(path, newline="", encoding="utf-8") as fh:
         return list(csv.DictReader(fh, delimiter="\t"))
 
 
@@ -75,10 +77,13 @@ def strip_plot(ax, groups, value, ylabel, logish=False):
         ax.set_ylim(-0.25, top * 1.6)
 
 
-def fig_plddt(queries, out):
-    known = [r for r in queries if r["set"] == "known"]
-    dark = [r for r in queries if r["set"] == "dark"]
+def split_sets(queries):
+    return ([r for r in queries if r["set"] == "known"],
+            [r for r in queries if r["set"] == "dark"])
 
+
+def fig_plddt(queries, out):
+    known, dark = split_sets(queries)
     fig, ax = plt.subplots(figsize=(5.2, 4.4))
     strip_plot(ax, [("Known", known, KNOWN_C), ("Dark", dark, DARK_C)],
                "mean_plddt", "Mean pLDDT")
@@ -92,9 +97,7 @@ def fig_plddt(queries, out):
 
 
 def fig_annotation(queries, out):
-    known = [r for r in queries if r["set"] == "known"]
-    dark = [r for r in queries if r["set"] == "dark"]
-
+    known, dark = split_sets(queries)
     fig, ax = plt.subplots(figsize=(5.2, 4.4))
     strip_plot(ax, [("Known", known, KNOWN_C), ("Dark", dark, DARK_C)],
                "n_go_experimental", "GO terms with experimental evidence",
@@ -106,6 +109,7 @@ def fig_annotation(queries, out):
 
 
 def fig_pool(pool, out):
+    # a survey, not our query set, see the note at the top of this file
     vals = [float(r["mean_plddt"]) for r in pool]
     folded = sum(1 for v in vals if v >= CUTOFF)
 
@@ -118,15 +122,16 @@ def fig_pool(pool, out):
     ax.set_xlabel("Mean pLDDT")
     ax.set_ylabel("Uncharacterized proteins")
     pct = 100 * (len(vals) - folded) / len(vals)
-    ax.set_title(f"Dark candidate pool: {pct:.0f}% disordered "
-                 f"at pLDDT {CUTOFF}", fontsize=11)
+    ax.set_title(f"Human uncharacterized proteins: {pct:.0f}% disordered "
+                 f"at pLDDT {CUTOFF}", fontsize=10)
 
     # the distribution is a continuum, not two groups, so say what the
     # cutoff costs us rather than quoting one percentage as if it were fixed
     alt = "  ".join(f"{c}: {100 * sum(1 for v in vals if v < c) / len(vals):.0f}%"
                     for c in (60, 70, 80))
-    ax.annotate(f"disordered at other cutoffs   {alt}", xy=(0.5, -0.22),
-                xycoords="axes fraction", ha="center", fontsize=8, color="#666")
+    ax.annotate(f"survey of {len(vals)} candidates   disordered at cutoff   {alt}",
+                xy=(0.5, -0.22), xycoords="axes fraction", ha="center",
+                fontsize=8, color="#666")
     ax.legend(frameon=False, fontsize=9)
     ax.grid(axis="y", alpha=0.25)
     ax.set_axisbelow(True)
@@ -157,8 +162,10 @@ def main():
     if Path(args.pool).exists():
         fig_pool(read_tsv(args.pool), out / "dark_pool_plddt.png")
         print(f"wrote dark_pool_plddt.png to {out}")
+        print("that one is a survey of human uncharacterised proteins,")
+        print("not a description of our dark set, label it that way in the report")
     else:
-        print(f"{args.pool} not found, rerun fetch_queries.py to get the pool figure")
+        print(f"{args.pool} not found, pool figure skipped")
 
 
 if __name__ == "__main__":

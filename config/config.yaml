@@ -31,17 +31,29 @@ query_sets:
     - P00533   # EGFR, human, 1210 aa, the big one
     - P61769   # beta-2 microglobulin, human, 119 aa, the small one
 
-  # resolved live from uniprot, run --preview to see what comes back
-  # NOT (go:0003674) means no molecular function assigned at all
-  # over fetch, measure plddt, then keep half folded and half disordered
-  # the NOT (go:0003674) clause is gone, it selected for disorder by accident
+  # hand picked, one or two per clade, seven clades and four kingdoms
+  # selected from reviewed uniprot entries named "Uncharacterized protein",
+  # rejecting any with a characterised pfam family, requiring mean plddt >= 70
+  # six carry DUF only pfam hits, six have no pfam at all, report them apart
+  # 64 candidates were rejected for carrying a real pfam family, which says
+  # most "uncharacterised" proteins are not sequence dark at all
   dark:
-    n: 10
-    oversample: 60          # candidates measured before picking
-    plddt_split: 70         # at or above this counts as folded
-    uniprot_query: >-
-      (reviewed:true) AND (organism_id:9606)
-      AND (protein_name:"Uncharacterized protein")
+    accessions:
+      - Q9NWQ9   #  78.9 pLDDT, Homo sapiens
+      - Q8IYJ2   #  70.0 pLDDT, Homo sapiens, right on the threshold
+      - P64581   #  71.5 pLDDT, Escherichia coli K12
+      - P76498   #  90.0 pLDDT, Escherichia coli K12
+      - Q8GW20   #  73.3 pLDDT, Arabidopsis thaliana
+      - C0HK94   #  71.2 pLDDT, Drosophila melanogaster
+      - Q9VVR0   #  75.7 pLDDT, Drosophila melanogaster
+      - Q502G5   #  89.1 pLDDT, Danio rerio
+      - O16887   #  85.2 pLDDT, Caenorhabditis elegans
+      - P34452   #  85.4 pLDDT, Caenorhabditis elegans
+      - Q5UQH4   #  76.1 pLDDT, Acanthamoeba polyphaga mimivirus
+      - Q65196   #  91.5 pLDDT, African swine fever virus
+
+  # used to label structure_class in queries.tsv
+  plddt_split: 70
 
 
 ### Reference set ###
