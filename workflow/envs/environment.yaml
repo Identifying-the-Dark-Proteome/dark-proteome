@@ -1,0 +1,22 @@
+# Versions are unpinned for now. Once the week 3 gate passes and everything runs,
+# freeze them:  conda env export --no-builds > workflow/envs/lock.yaml
+name: dark-proteome
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.12
+  - snakemake-minimal
+  - foldseek
+  - mmseqs2
+  - diamond
+  - hmmer
+  - biopython
+  - pandas
+  - pyarrow
+  - numpy
+  - scipy
+  - scikit-learn
+  - matplotlib
+  - requests
+  - pyyaml

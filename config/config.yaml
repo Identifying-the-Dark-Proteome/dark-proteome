@@ -1,0 +1,31 @@
+# Every parameter lives here. Nothing important is hard-coded in a rule or a script.
+
+reference:
+  uniprot_release: "2026_03"   # pin it — re-downloading a newer release changes results
+  alphafold_version: "v4"
+  taxon: null                  # null = all of Swiss-Prot; set an NCBI taxid to work smaller
+
+cluster:
+  min_seq_id: 0.3              # MMseqs2 threshold for "close homolog"
+  coverage: 0.8
+
+queries:
+  n: 200                       # start small, raise for the full run
+  seed: 670
+  dev_fraction: 0.3            # tuning split; test is not looked at until week 9
+
+search:
+  foldseek:
+    evalue: 0.001
+    max_seqs: 1000
+    alignment_type: 1          # TMalign, so we actually get TM-score out
+  diamond:
+    sensitivity: "--very-sensitive"
+    evalue: 0.001
+  hmmer:
+    evalue: 0.001
+
+transfer:
+  top_hits: 10                 # how many surviving hits vote on a label
+
+threads: 4

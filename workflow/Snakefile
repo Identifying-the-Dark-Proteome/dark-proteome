@@ -1,0 +1,27 @@
+# Identifying the Dark Proteome
+#
+#   snakemake --use-conda --cores 4
+#
+# Each step lives in its own rule file so one role can work without stepping on
+# another. See the README for the step-to-role mapping.
+#
+# Until the rule files are filled in, `snakemake -n` will report missing input for
+# reports/metrics/metrics.csv. That is expected — the skeleton has no rules yet.
+
+configfile: "config/config.yaml"
+
+
+rule all:
+    input:
+        "reports/metrics/metrics.csv",
+        "reports/figures/uplift.png",
+        "reports/figures/calibration.png",
+
+
+include: "rules/01_data.smk"
+include: "rules/02_cluster.smk"
+include: "rules/03_queries.smk"
+include: "rules/04_search.smk"
+include: "rules/05_mask.smk"
+include: "rules/06_transfer.smk"
+include: "rules/07_evaluate.smk"
