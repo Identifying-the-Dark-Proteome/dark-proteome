@@ -135,6 +135,17 @@ def select_dark(pool, dark_cfg, model_dir):
     for acc, p in picked:
         side = "folded" if p >= cutoff else "disordered"
         print(f"    {acc}  {p:6.2f}  {side}")
+
+    # keep the whole pool, not just the picks
+    # the folded to disordered ratio is a result worth reporting
+    chosen = {a for a, _ in picked}
+    pool_rows = [{"accession": a, "mean_plddt": p,
+                  "structure_class": "folded" if p >= cutoff else "disordered",
+                  "selected": "yes" if a in chosen else "no"}
+                 for a, p in sorted(scored, key=lambda x: -x[1])]
+    write_tsv(pool_rows, model_dir.parent / "dark_pool.tsv",
+              ["accession", "mean_plddt", "structure_class", "selected"])
+
     return [a for a, _ in picked], dict(scored)
 
 
