@@ -23,7 +23,7 @@ query_sets:
     - P00918   # carbonic anhydrase 2, human, EC 4.2.1.1
     - P04406   # GAPDH, human, EC 1.2.1.12
     - P00374   # dihydrofolate reductase, human, EC 1.5.1.3
-    - P02185   # myoglobin, sperm whale
+    - P02144   # myoglobin, human, sperm whale P02185 has no experimental GO
     - P69905   # hemoglobin alpha, human, same fold as myoglobin
     - P0A6F5   # GroEL, E. coli
     - P0AEX9   # maltose binding protein, E. coli
@@ -33,12 +33,15 @@ query_sets:
 
   # resolved live from uniprot, run --preview to see what comes back
   # NOT (go:0003674) means no molecular function assigned at all
+  # over fetch, measure plddt, then keep half folded and half disordered
+  # the NOT (go:0003674) clause is gone, it selected for disorder by accident
   dark:
     n: 10
+    oversample: 60          # candidates measured before picking
+    plddt_split: 70         # at or above this counts as folded
     uniprot_query: >-
       (reviewed:true) AND (organism_id:9606)
       AND (protein_name:"Uncharacterized protein")
-      NOT (go:0003674)
 
 
 ### Reference set ###

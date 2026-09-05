@@ -33,6 +33,7 @@ QUERY_COLUMNS = [
     "has_model",
     "mean_plddt",
     "n_go_experimental",
+    "structure_class",  # folded or disordered, split on mean plddt
     "scoreable",        # yes for known, no for dark, step 7 reads this
 ]
 

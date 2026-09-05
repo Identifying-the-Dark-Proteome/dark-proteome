@@ -8,6 +8,15 @@
 # pulls sequence, labels and the alphafold model for every one of them
 # holds the known labels back in truth_labels.tsv so step 7 has something to score
 
+### Why the dark set is stratified ###
+
+# a protein can fail sequence search for two different reasons
+#   it has a real fold but no homologs, structure search should help here
+#   it is disordered, there is no structure to search with and nothing can help
+# uncharacterised proteins skew heavily to the second kind
+# so we over fetch candidates, measure mean plddt, and take half from each side
+# otherwise the dark set is all disorder and the pipeline fails for the wrong reason
+
 ### Usage ###
 
 # python workflow/scripts/fetch_queries.py --config config/config.yaml
@@ -100,6 +109,35 @@ def fetch_model(acc, model_dir):
             "af_version": rec.get("latestVersion", "")}
 
 
+### Dark set selection ###
+
+def select_dark(pool, dark_cfg, model_dir):
+    # download each candidate model just to measure it, then keep a balanced set
+    cutoff = dark_cfg["plddt_split"]
+    scored = []
+    for i, acc in enumerate(pool, 1):
+        print(f"\r  measuring {i}/{len(pool)}", end="", flush=True)
+        m = fetch_model(acc, model_dir)
+        if m["has_model"] == "yes" and m["mean_plddt"] != "":
+            scored.append((acc, float(m["mean_plddt"])))
+        time.sleep(PAUSE)
+    print()
+
+    folded = sorted([s for s in scored if s[1] >= cutoff], key=lambda x: -x[1])
+    disord = sorted([s for s in scored if s[1] < cutoff], key=lambda x: x[1])
+
+    half = dark_cfg["n"] // 2
+    picked = folded[:half] + disord[:dark_cfg["n"] - half]
+
+    print(f"  pool: {len(folded)} folded (plddt >= {cutoff}), {len(disord)} disordered")
+    if len(folded) < half:
+        print(f"  only {len(folded)} folded candidates, widen the uniprot query")
+    for acc, p in picked:
+        side = "folded" if p >= cutoff else "disordered"
+        print(f"    {acc}  {p:6.2f}  {side}")
+    return [a for a, _ in picked], dict(scored)
+
+
 ### Writers ###
 
 def write_fasta(rows, path):
@@ -132,23 +170,29 @@ def main():
     with open(args.config) as fh:
         cfg = yaml.safe_load(fh)["query_sets"]
 
-    ### Resolve the dark set from a uniprot query ###
+    ### Resolve the dark candidates from a uniprot query ###
 
-    print(f"searching uniprot for dark candidates")
-    dark_accs = uniprot_search(cfg["dark"]["uniprot_query"], cfg["dark"]["n"])
-    print(f"  {len(dark_accs)} candidates: {' '.join(dark_accs)}")
+    dark_cfg = cfg["dark"]
+    print("searching uniprot for dark candidates")
+    pool = uniprot_search(dark_cfg["uniprot_query"], dark_cfg["oversample"])
+    print(f"  {len(pool)} candidates in the pool")
 
     if args.preview:
+        print("  " + " ".join(pool))
         print("\npreview only, nothing downloaded")
-        print("edit query_sets.dark.uniprot_query in the config to change the search")
+        print("a real run measures plddt for the pool and keeps a balanced half")
         return
-
-    known_accs = cfg["known"]
-    wanted = [(a, "known") for a in known_accs] + [(a, "dark") for a in dark_accs]
 
     outdir = Path(args.outdir)
     model_dir = outdir / "models"
     model_dir.mkdir(parents=True, exist_ok=True)
+
+    ### Measure the pool, then pick a balanced set ###
+
+    dark_accs, plddt_cache = select_dark(pool, dark_cfg, model_dir)
+
+    known_accs = cfg["known"]
+    wanted = [(a, "known") for a in known_accs] + [(a, "dark") for a in dark_accs]
 
     labels, queries, truth, missing = [], [], [], []
 
@@ -166,13 +210,17 @@ def main():
 
         model = fetch_model(acc, model_dir)
         n_exp = schema.count_experimental(row["go_evidence"])
+        p = model["mean_plddt"]
+        cutoff = cfg["dark"]["plddt_split"]
 
         queries.append({
             "accession": acc,
             "set": which,
             "has_model": model["has_model"],
-            "mean_plddt": model["mean_plddt"],
+            "mean_plddt": p,
             "n_go_experimental": n_exp,
+            "structure_class": ("" if p == "" else
+                                "folded" if float(p) >= cutoff else "disordered"),
             # dark proteins have no answer to check against, step 7 must skip them
             "scoreable": "yes" if which == "known" else "no",
         })
