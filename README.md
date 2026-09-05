@@ -14,21 +14,105 @@ recovers function that sequence search misses, and with what confidence.
 
 ## The outline
 
-| # | Step | Role | Rule file |
-|---|------|------|-----------|
-| 1 | Get the data. Proteome sequences, annotation labels, and AlphaFold models for the reference set. | 1 | `01_data.smk` |
-| 2 | Cluster similar proteins with MMseqs2 so we know which ones are close relatives. | 1 | `02_cluster.smk` |
-| 3 | Build the query set with ground truth labels, and decide which queries count as sequence dark. | 1 | `03_queries.smk` |
-| 4 | Retrieve query structures and search. Foldseek for structure, DIAMOND and HMMER for the baseline. | 2 | `04_search.smk` |
-| 5 | Mask. Remove self hits and close homologs so recovery is not trivial. | 3 | `05_mask.smk` |
-| 6 | Transfer GO terms, EC numbers and Pfam families from the surviving top hits, with a confidence score. | 3 | `06_transfer.smk` |
-| 7 | Evaluate. Compare to truth labels, measure uplift over the sequence baseline, check calibration. | 4 | `07_evaluate.smk` |
+| # | Step | Role | Rule file | Status |
+|---|------|------|-----------|--------|
+| 1 | Get the data. Query sets and the reference we search against. | 1 | `01_data.smk` | **done** |
+| 2 | Cluster the reference with MMseqs2 so we know which proteins are close relatives. | 1 | `02_cluster.smk` | next |
+| 3 | Build the full query set with ground truth labels and the sequence-dark flag. | 1 | `03_queries.smk` | |
+| 4 | Retrieve structures and search. Foldseek for structure, DIAMOND and HMMER for the baseline. | 2 | `04_search.smk` | |
+| 5 | Mask. Remove self hits and close homologs so recovery is not trivial. | 3 | `05_mask.smk` | |
+| 6 | Transfer GO, EC and Pfam from the surviving top hits, with a confidence score. | 3 | `06_transfer.smk` | |
+| 7 | Evaluate. Compare to truth labels, measure uplift over the baseline, check calibration. | 4 | `07_evaluate.smk` | |
 
 **Data rule.** A query protein cannot be in the database we search, and it cannot have
 been in the training data of any tool we use to predict its structure.
 
-**Roles.** Role 1 data and benchmark foundation (steps 1–3) · Role 2 search (step 4) ·
-Role 3 masking and transfer (steps 5–6) · Role 4 evaluation, demo and writeup (step 7).
+## What step 1 produced
+
+**Reference set.** All of reviewed Swiss-Prot, 575,748 entries, sequences and labels
+only, about 422 MB. Structures are deliberately not here — see the note to Role 2 below.
+
+**Two query sets, 24 proteins.** They do different jobs.
+
+*Known*, 12 proteins. Well characterised, spread across enzyme classes, sizes and folds,
+every one with experimental GO annotations. These get scored. If the pipeline cannot
+recover lysozyme, it is broken.
+
+*Dark*, 12 proteins across 7 clades and 4 kingdoms — human, *E. coli*, *Arabidopsis*,
+*Drosophila*, zebrafish, *C. elegans*, and two viruses. Nobody knows what these do.
+They have no truth labels, so they are demonstration material, not scored.
+
+How the dark set was chosen, since the script that chose it is not in this repo:
+reviewed UniProt entries named "Uncharacterized protein", searched one clade at a time
+so the spread is by construction; rejecting any protein carrying a **characterised**
+Pfam family, because HMMER would transfer real function from it and the protein would
+not be dark; requiring mean pLDDT at or above 70. A Pfam hit to a DUF is allowed —
+HMMER matches the family and still learns nothing. 64 candidates were rejected for
+carrying a real Pfam family, which says most "uncharacterised" proteins are not
+sequence-dark at all.
+
+Six of the twelve carry DUF-only Pfam hits, six carry no Pfam. Report them separately.
+
+## The file contract
+
+These files are the only interface between roles. Do not change a schema without
+telling everyone first.
+
+| File | Columns | Written by |
+|---|---|---|
+| `resources/queries/queries.fasta` | accession as the record ID | step 1 |
+| `resources/queries/labels.tsv` | accession, name, organism, tax_id, length, ec, pfam, go_terms, go_evidence | step 1 |
+| `resources/queries/queries.tsv` | accession, set, has_model, mean_plddt, n_go_experimental, structure_class, scoreable | step 1 |
+| `resources/queries/truth_labels.tsv` | accession, ec, pfam, go_terms, go_evidence — known set only | step 1 |
+| `resources/queries/models/*.cif` | one AlphaFold model per query | step 1 |
+| `resources/reference/proteome.fasta` | reviewed Swiss-Prot | step 1 |
+| `resources/reference/labels.tsv` | same columns as the query labels | step 1 |
+| `reports/metrics/*.tsv`, `*.md` | tables, committed | tables script |
+| `reports/figures/*.png` | figures, committed | plot script |
+
+Both label files go through `workflow/scripts/schema.py`, so the columns match whichever
+script wrote them. Add new columns there, not in one loader.
+
+The UniProt accession is the join key everywhere. No renaming, no stripping isoform
+suffixes.
+
+## Notes for each role
+
+**Role 2, search.** The reference structures are not in `resources/`. Downloading
+57,000 AlphaFold models cost 15 GB and we abandoned it; Foldseek ships the Swiss-Prot
+structure database prebuilt and already converted to 3Di, so pull that instead:
+
+```bash
+foldseek databases Alphafold/Swiss-Prot resources/foldseek_db tmp
+```
+
+Two things that are easy to get wrong. TM-score is not in Foldseek's default output —
+use `--alignment-type 1` or add `alntmscore` to `--format-output`, or step 6 has nothing
+to score with. And where a query has no AlphaFold model, use Foldseek's ProstT5 mode
+rather than running ESMFold on CPU. All 24 current queries have models, so this has not
+come up yet.
+
+**Role 3, mask and transfer.** A Pfam hit to a DUF must not count as a recovered
+annotation. Six of the dark twelve will produce HMMER hits to families that carry no
+function, and if those score as successes the sequence baseline wins for the wrong
+reason. `reports/metrics/pfam_names.tsv` has the family names.
+
+**Role 4, evaluation.** Two columns in `queries.tsv` govern what you score.
+
+`scoreable` is `yes` for known and `no` for dark. Only scoreable rows belong in
+`metrics.csv`.
+
+`structure_class` is `folded` or `disordered`, split at mean pLDDT 70. Report results
+split on it. A weak result in the disordered bin is a predicted finding, not a failure.
+
+One open decision: four dark proteins carry experimental GO annotations (Q9NWQ9,
+P64581, P76498, Q8GW20) even though none has an assigned molecular function. Those are
+partially scoreable and `scoreable` currently says no for all twelve. Worth deciding
+before you write the evaluation.
+
+`reports/figures/dark_pool_plddt.png` is a survey of human uncharacterised proteins,
+**not** a description of our dark set, which is folded by construction. Label it that
+way if you use it.
 
 ## Layout
 
@@ -42,18 +126,17 @@ workflow/
 resources/             downloaded data — not in git
 results/               intermediates — not in git
 reports/
-  metrics/             scores — committed
-  figures/             figures — committed
+  metrics/             tables, committed
+  figures/             figures, committed
 ```
 
 ## What is and is not in this repo
 
-**In:** code, config, scores, figures.
+**In:** code, config, scores, figures, tables.
 
 **Not in:** protein structures, sequence databases, search hits, anything large.
-`resources/` and `results/` are gitignored and rebuilt by the workflow. Anyone should be
-able to clone this on their own laptop and reproduce everything in `reports/` from
-scratch. If a file cannot be regenerated by a rule, it does not belong here.
+`resources/` and `results/` are gitignored and rebuilt by the workflow. If a file
+cannot be regenerated by a script, it does not belong here.
 
 ## Running it
 
@@ -63,20 +146,18 @@ conda activate dark-proteome
 snakemake --use-conda --cores 4
 ```
 
-The first run downloads the reference set into `resources/`, which takes a while and a
-few GB of disk. Everything after that is CPU work — we never run AlphaFold.
-
-See what would happen without doing it:
+Steps 2 to 7 are still stubs, so `snakemake` will report missing input for
+`reports/metrics/metrics.csv` until they are written. Step 1 runs on its own:
 
 ```bash
-snakemake -n
+python workflow/scripts/fetch_queries.py --config config/config.yaml
+python workflow/scripts/fetch_reference.py --config config/config.yaml
+python workflow/scripts/make_tables.py
+python workflow/scripts/plot_query_sets.py
 ```
 
-Rerun one step after changing its code:
-
-```bash
-snakemake --use-conda --cores 4 --forcerun mask_hits
-```
+`fetch_reference.py --taxon 83333` restricts to *E. coli* for a fast test run.
+Both fetchers cache, so rerunning is cheap.
 
 ## Working on it
 
@@ -84,3 +165,4 @@ snakemake --use-conda --cores 4 --forcerun mask_hits
 - Change parameters in `config/config.yaml`, not in a rule or a script.
 - Your rule file is yours. If you need a different input from an upstream step, say so
   before you change the interface, not after.
+- One-off research scripts stay out of the repo. Write the method down here instead.
