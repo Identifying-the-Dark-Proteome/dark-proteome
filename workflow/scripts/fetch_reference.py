@@ -19,6 +19,9 @@
 # take all of swiss-prot rather than a handful of model organisms
 # --taxon narrows it for a fast test run, leave it off for the real thing
 # labels go through schema.py so they match the query loader exactly
+# fasta headers are rewritten to the bare accession, uniprot ships
+# >sp|P00698|LYSC_CHICK which would not join against labels.tsv
+# --normalize-only rewrites the headers of a file already on disk, no download
 
 
 import argparse
@@ -56,6 +59,29 @@ def stream_to_file(params, path, label):
     return n
 
 
+def accession_of(header):
+    # >sp|P00698|LYSC_CHICK ...  ->  P00698
+    # >P00698 ...                ->  P00698
+    first = header.lstrip(">").split()[0]
+    parts = first.split("|")
+    return parts[1] if len(parts) >= 3 else parts[0]
+
+
+def normalise_fasta(path):
+    # rewrite headers in place so the accession is the record id everywhere
+    tmp = path.with_suffix(".tmp")
+    n = 0
+    with open(path, encoding="utf-8") as src, open(tmp, "w", newline="\n") as dst:
+        for line in src:
+            if line.startswith(">"):
+                dst.write(f">{accession_of(line)}\n")
+                n += 1
+            else:
+                dst.write(line)
+    tmp.replace(path)
+    return n
+
+
 def normalise_labels(raw, out):
     # uniprot tsv headers are not our headers, everything goes through schema.py
     n = 0
@@ -78,7 +104,18 @@ def main():
     ap.add_argument("--config", required=True)
     ap.add_argument("--outdir", default="resources/reference")
     ap.add_argument("--taxon", help="ncbi taxid, narrows the set for a test run")
+    ap.add_argument("--normalize-only", action="store_true",
+                    help="rewrite fasta headers of the file already on disk, no download")
     args = ap.parse_args()
+
+    if args.normalize_only:
+        fa = Path(args.outdir) / "proteome.fasta"
+        if not fa.exists():
+            print(f"{fa} not found")
+            return
+        print(f"rewriting headers in {fa}")
+        print(f"  {normalise_fasta(fa)} records now keyed by bare accession")
+        return
 
     with open(args.config) as fh:
         cfg = yaml.safe_load(fh)["reference"]
@@ -100,6 +137,8 @@ def main():
     t0 = time.time()
     stream_to_file({"query": query, "format": "fasta"},
                    outdir / "proteome.fasta", "sequences")
+    n_fa = normalise_fasta(outdir / "proteome.fasta")
+    print(f"  headers rewritten to bare accession: {n_fa} records")
 
     ### Labels ###
 
