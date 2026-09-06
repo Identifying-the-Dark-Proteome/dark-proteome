@@ -4,18 +4,47 @@
 
 ### Inputs ###
 
-# resources/labels.tsv
+# resources/queries/queries.tsv
+# resources/queries/queries.fasta
+# resources/reference/proteome.fasta
 # results/clusters.tsv
 
 ### Outputs ###
 
-# results/queries.tsv
-# results/truth_labels.tsv
-# reports/metrics/manifest.tsv
+# resources/queries/queries.tsv     rewritten with cluster, split and dark columns
+# results/reference.dmnd            diamond database, role 2 reuses this in step 4
+# results/dark_screen.m8            the raw screen hits
+# reports/metrics/manifest.tsv      md5 of the frozen files, committed
 
 ### Notes ###
 
-# queries.tsv has the dev/test split and the sequence dark flag
-# truth labels are held back, nothing upstream of step 7 reads them
-# manifest.tsv is the md5 of the frozen files, this one is committed
-# once these exist they are frozen, rebuilding them changes every result
+# sequence dark needs a sequence search, and step 4 has not run yet
+# so we search the full reference and drop hits sharing the query's cluster
+# same answer as masking, without waiting for step 5
+# -k must exceed the biggest cluster or a large family masks out every hit
+# the split is seeded, config queries.seed and queries.dev_fraction
+# once this runs the query set is frozen, rebuilding changes every result
+
+
+rule build_queries:
+    input:
+        queries="resources/queries/queries.tsv",
+        fasta="resources/queries/queries.fasta",
+        reference="resources/reference/proteome.fasta",
+        clusters="results/clusters.tsv",
+    output:
+        manifest="reports/metrics/manifest.tsv",
+        db="results/reference.dmnd",
+        screen="results/dark_screen.m8",
+    threads: config.get("threads", 4)
+    conda:
+        "../envs/environment.yaml"
+    shell:
+        "python workflow/scripts/build_queries.py "
+        "--config config/config.yaml "
+        "--queries {input.queries} "
+        "--fasta {input.fasta} "
+        "--reference {input.reference} "
+        "--clusters {input.clusters} "
+        "--outdir results "
+        "--metrics reports/metrics"
