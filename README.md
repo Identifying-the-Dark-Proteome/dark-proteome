@@ -19,7 +19,8 @@
 
 A structural protein search tool.
 
-BIOT 670i Capstone in Bioinformatics, Fall 2026. Dr. Wolfgang Rumpf.
+BIOT 670i Capstone in Bioinformatics
+Fall 2026. Dr. Wolfgang Rumpf.
 Tyler Maire, Matt Kubit, Crystal Canales, Roxana Mobini.
 
 Take a protein of unknown function, predict what it does by searching for proteins with
