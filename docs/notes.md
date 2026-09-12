@@ -86,3 +86,45 @@ protein can have a hit and still be functionally dark. Not currently recorded.
 - Scaling from 24 to hundreds means `fetch_queries.py` stops making sense, it makes
   two AlphaFold calls per protein. Also random sampling from Swiss-Prot mostly returns
   electronic annotations, so the sampling needs an experimental evidence filter.
+
+## Step 4
+
+The search step. Foldseek for structure, DIAMOND and phmmer for the sequence baseline.
+Comparing the three hit lists is the whole point. Owner role 2.
+
+Decisions:
+
+- HMMER is phmmer, query against the reference proteome, not hmmscan against Pfam.
+  `seq_hits.m8` targets have to be reference proteins so step 5 can mask them by cluster and
+  step 6 can transfer their labels. hmmscan returns Pfam families, which fit neither. phmmer
+  is also the profile baseline the outline asks for, more sensitive than DIAMOND.
+- `max_seqs` is raised at runtime to clear the largest cluster (largest + 500, same rule as
+  step 3). Config `foldseek.max_seqs` is 1000, below the largest cluster 1663, so on its own
+  it could let step 5 mask out every hit for a big family query like GroEL. Bump the config
+  value at the next meeting.
+- Targets are normalised to bare accessions. Foldseek's AlphaFold database uses
+  `AF-P00698-F1-model_v4`; the query models are named by accession.
+- No masking here. Self hits and cluster homologs stay in the files, step 5 removes them.
+
+First full run, 2026-09-12, macOS arm64, reviewed Swiss-Prot 2026_03 (575,748 sequences,
+77,605 clusters, largest 1669). Reproduces step 3 exactly: 12/12 known still findable after
+masking, 8/24 sequence dark, same four false-dark (C0HK94, O16887, P34452, Q5UQH4).
+
+Step 4 result:
+
+- 12/12 known controls get a non-self structural hit. Positive controls pass.
+- 6 of the 8 sequence-dark queries get a foldseek hit, structure reaching where masked
+  sequence search finds nothing: Q9NWQ9, Q8IYJ2, P76498, Q8GW20, Q502G5, Q65196. The two
+  that do not, P64581 and Q9VVR0, get no structural hit either. This is the preview of the
+  core result, step 7 scores it against the truth labels.
+- max_seqs was raised to 2169 at runtime (largest cluster 1669 + 500). The config value of
+  1000 sits below the largest cluster, so on its own step 5 could mask out every hit for a
+  big-family query. Bump the config value.
+- foldseek 9335 hits, sequence 14825 hits. Both files match the contract, bare accessions,
+  no AF- leak, self hits and cluster homologs left in for step 5.
+
+Gotcha for the group: `fetch_reference` times out on the full download. Its requests call has
+a 600s read timeout and UniProt's stream endpoint takes over ten minutes to prepare the full
+reviewed set before sending a byte, so it never starts. Worked around by pulling the static
+`uniprot_sprot.fasta.gz` from the UniProt FTP (same 2026_03 release) and running
+`fetch_reference --normalize-only`. The timeout needs raising, or the fetch needs to page.
