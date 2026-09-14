@@ -107,6 +107,8 @@ Do not change a schema without telling everyone.
 | `results/reference.dmnd` | DIAMOND database of the reference | 3 |
 | `results/dark_screen.m8` | qseqid, sseqid, pident, length, evalue, bitscore | 3 |
 | `reports/metrics/manifest.tsv` | file, md5. The freeze | 3 |
+| `results/foldseek_hits.m8` | query, target, evalue, bits, alntmscore. Bare accessions, unmasked | 4 |
+| `results/seq_hits.m8` | query, target, evalue, bits, method (diamond or phmmer). Unmasked | 4 |
 
 Accession is the join key everywhere. No renaming, no stripping isoform suffixes. Both
 label files go through `workflow/scripts/schema.py`, add columns there.
