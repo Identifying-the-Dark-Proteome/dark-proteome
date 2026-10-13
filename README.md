@@ -16,10 +16,10 @@ search misses?
 | 1 | Get the data. Query sets and the reference. | 1 | `01_data.smk` | done |
 | 2 | Cluster the reference with MMseqs2. | 1 | `02_cluster.smk` | done |
 | 3 | Build the query set, dark flag, dev/test split. | 1 | `03_queries.smk` | done |
-| 4 | Structures and search. Foldseek, DIAMOND, HMMER. | 2 | `04_search.smk` | open |
-| 5 | Mask self hits and close homologs. | 3 | `05_mask.smk` | |
-| 6 | Transfer GO, EC and Pfam with a confidence score. | 3 | `06_transfer.smk` | |
-| 7 | Evaluate. Uplift over the baseline, calibration. | 4 | `07_evaluate.smk` | |
+| 4 | Structures and search. Foldseek, DIAMOND, phmmer. | 2 | `04_search.smk` | done |
+| 5 | Mask self hits and close homologs. | 3 | `05_mask.smk` | done |
+| 6 | Transfer GO, EC and Pfam with a confidence score. | 3 | `06_transfer.smk` | done |
+| 7 | Evaluate. Uplift over the baseline, calibration. | 4 | `07_evaluate.smk` | open |
 
 ## Setup
 
@@ -54,6 +54,9 @@ python workflow/scripts/cluster_reference.py --config config/config.yaml  # 5 mi
 python workflow/scripts/build_queries.py --config config/config.yaml      # 5 min
 python workflow/scripts/make_tables.py
 python workflow/scripts/plot_query_sets.py
+python workflow/scripts/search.py --config config/config.yaml             # needs the Foldseek database, see step 4
+python workflow/scripts/apply_mask.py --config config/config.yaml
+python workflow/scripts/transfer.py --config config/config.yaml
 ```
 
 Or through snakemake, which does the same thing:
@@ -62,12 +65,22 @@ Or through snakemake, which does the same thing:
 snakemake --use-conda --cores 4
 ```
 
-Steps 4 to 7 are stubs, so snakemake reports missing input for `metrics.csv`.
+Steps 1 to 6 run through snakemake. Step 7 is still a stub, so `snakemake` on its own
+reports missing input for `metrics.csv`. To run up to step 6:
+
+```bash
+snakemake --use-conda --cores 4 results/predictions.parquet
+```
 
 Flags. `fetch_reference.py --taxon 83333` restricts to *E. coli* for a fast test.
 `--normalize-only` rewrites FASTA headers without re-downloading.
 `cluster_reference.py --convert-only` skips MMseqs2. `build_queries.py --screen-only`
-reuses an existing screen. Everything caches, rerunning is cheap.
+reuses an existing screen. `search.py --reuse` reprocesses raw output without searching
+again, `--foldseek-only` and `--seq-only` run one side. Everything caches, rerunning is cheap.
+
+`fetch_reference.py` times out on the full Swiss-Prot download. Until that is fixed, pull
+`uniprot_sprot.fasta.gz` from the UniProt FTP into `resources/reference/` and run
+`fetch_reference.py --normalize-only`. Details in `docs/notes.md`.
 
 `python workflow/scripts/status.py` prints where the pipeline stands.
 
@@ -109,6 +122,8 @@ Do not change a schema without telling everyone.
 | `reports/metrics/manifest.tsv` | file, md5. The freeze | 3 |
 | `results/foldseek_hits.m8` | query, target, evalue, bits, alntmscore. Bare accessions, unmasked | 4 |
 | `results/seq_hits.m8` | query, target, evalue, bits, method (diamond or phmmer). Unmasked | 4 |
+| `results/hits_masked.parquet` | query, target, evalue, bits, alntmscore, method. Both hit lists after masking. alntmscore is 0 for sequence hits | 5 |
+| `results/predictions.parquet` | query, prediction, type (ec, pfam or go_terms), score, method | 6 |
 
 Accession is the join key everywhere. No renaming, no stripping isoform suffixes. Both
 label files go through `workflow/scripts/schema.py`, add columns there.
@@ -116,11 +131,20 @@ label files go through `workflow/scripts/schema.py`, add columns there.
 ## Who does what
 
 Role 1, Tyler. Steps 1 to 3. Done.
-Role 2. Step 4. Open, claim it in Discord.
-Role 3. Steps 5 and 6.
-Role 4. Step 7, plus the demo and the writeup.
+Role 2, Matt. Step 4. Done, merged in PR #1.
+Role 3, Crystal. Steps 5 and 6. Done, merged in PR #2.
+Role 4. Step 7, plus the demo and the writeup. Open, this is next.
 
-### Step 4
+### Step 4 (done)
+
+First full run 2026-09-12 on Swiss-Prot 2026_03. All 12 known controls get a non-self
+structural hit. 6 of the 8 sequence dark queries get a Foldseek hit, the two that do not
+are P64581 and Q9VVR0. Full write up in `docs/notes.md`.
+
+HMMER is phmmer against the reference proteome, not hmmscan against Pfam, so its targets
+are reference proteins that step 5 can mask and step 6 can transfer from. `max_seqs` is
+raised at runtime to the largest cluster plus 500. The config value of 1000 is below the
+largest cluster and should be bumped.
 
 In: `queries.fasta`, `queries/models/*.cif`, `reference/proteome.fasta`,
 `results/reference.dmnd` (already built, reuse it).
@@ -142,15 +166,43 @@ foldseek databases Alphafold/Swiss-Prot resources/foldseek_db tmp
 - No AlphaFold model means ProstT5 mode, not ESMFold. All 24 queries have one.
 - DIAMOND settings are in `config.yaml` under `search.diamond`. Match step 3.
 
-### Steps 5 and 6
+### Steps 5 and 6 (done)
 
 Mask by `cluster_id` from `results/clusters.tsv`. Query plus everything in its cluster
 comes out. Same mask on both hit lists. Keep a `mask_reason` column.
 
+`apply_mask.py` writes `results/hits_masked.parquet`, both hit lists
+together. `transfer.py` takes the top `transfer.top_hits` surviving hits per query and
+method (Foldseek ranked by TM score, DIAMOND and phmmer by e value). A label's score is the
+summed TM score or bit score of the top hits carrying it, divided by the total for those
+hits. So 1.0 means every top hit agrees.
+
 A DUF hit is not a recovered annotation. Six of the dark twelve hit families with no
 function attached. Names in `reports/metrics/pfam_names.tsv`.
 
-### Step 7
+### Step 7 (next, Role 4)
+
+In: `results/predictions.parquet` (query, prediction, type, score, method),
+`resources/queries/queries.tsv` (set, split, scoreable, structure_class, sequence_dark),
+`resources/queries/truth_labels.tsv` (ec, pfam, go_terms for the known set).
+The input paths in the comments of `07_evaluate.smk` are out of date, use these.
+
+Out: `reports/metrics/metrics.csv`, `reports/figures/uplift.png`,
+`reports/figures/calibration.png`.
+
+To get the inputs, run everything in Running it above. Steps 1 to 3 take about 20
+minutes, step 4 needs the Foldseek database download first.
+
+- The headline number is uplift of Foldseek over the sequence baseline (DIAMOND and
+  phmmer), not raw accuracy.
+- Compare a prediction to the truth label by `type`. EC, Pfam and GO are scored separately.
+- Calibration: does a higher `score` mean a prediction is more often right? Bin the
+  scores and plot fraction correct per bin.
+- Tune any threshold on the `dev` split only, report on `test`.
+- Run the shuffled label control. Transfer from random reference proteins and the
+  metrics should collapse. If they do not, something upstream is leaking.
+- A query missing from `predictions.parquet` got no surviving hit. Count it as no
+  prediction, not as wrong.
 
 `scoreable` is yes for known, no for dark. Only scoreable rows go in `metrics.csv`.
 `structure_class` is folded or disordered, split at pLDDT 70. Report split on it.

@@ -21,15 +21,15 @@
 rule transfer:
     input:
         hits="results/hits_masked.parquet",
-        labels="resources/labels.tsv"
+        labels="resources/reference/labels.tsv",
     output:
-        foldseek="results/predictions.parquet",
+        predictions="results/predictions.parquet",
     threads: config.get("threads", 4)
     conda:
         "../envs/environment.yaml"
     shell:
         "python workflow/scripts/transfer.py "
-        "--config config/config.yaml"
-        "--hits {input.hits}"
-        "--labels {input.labels}"
+        "--config config/config.yaml "
+        "--hits {input.hits} "
+        "--labels {input.labels} "
         "--outdir results"
