@@ -87,10 +87,16 @@ queries:
 
 search:
   foldseek:
-    evalue: 0.001
-    max_seqs: 1000             # a floor, raised at runtime to clear the largest cluster
-    alignment_type: 1          # tmalign, so we actually get TM-score out
+    evalue: 0.001              # same cut as diamond and phmmer
+    max_seqs: 20000            # prefilter cap per query. never below the largest cluster
+                               # plus 500, and high enough that egfr, the biggest family,
+                               # does not fill it. at 2169 it did and lost erbb3 and erbb4
+    alignment_type: 2          # 3di+aa, the foldseek default, so evalue is a real e value
+                               # 1 is tmalign, it writes TM-score into the evalue column
+    rescue_mask_n_repeat: 1000 # a query in the database with no rows at all is retried
+                               # with repeat masking off, null turns the retry off
     database: "Alphafold/Swiss-Prot"   # name for foldseek databases
+    database_version: "v6 2025_03"     # the release the step 4 hits came from, warns if not
     db_path: "resources/foldseek_db"   # where that download lives
   diamond:
     sensitivity: "--very-sensitive"    # match the step 3 screen

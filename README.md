@@ -54,7 +54,7 @@ python workflow/scripts/cluster_reference.py --config config/config.yaml  # 5 mi
 python workflow/scripts/build_queries.py --config config/config.yaml      # 5 min
 python workflow/scripts/make_tables.py
 python workflow/scripts/plot_query_sets.py
-python workflow/scripts/search.py --config config/config.yaml             # needs the Foldseek database, see step 4
+python workflow/scripts/search.py --config config/config.yaml             # needs the Foldseek database, about 1 min, see step 4
 python workflow/scripts/apply_mask.py --config config/config.yaml
 python workflow/scripts/transfer.py --config config/config.yaml
 ```
@@ -120,7 +120,7 @@ Do not change a schema without telling everyone.
 | `results/reference.dmnd` | DIAMOND database of the reference | 3 |
 | `results/dark_screen.m8` | qseqid, sseqid, pident, length, evalue, bitscore | 3 |
 | `reports/metrics/manifest.tsv` | file, md5. The freeze | 3 |
-| `results/foldseek_hits.m8` | query, target, evalue, bits, alntmscore. Bare accessions, unmasked | 4 |
+| `results/foldseek_hits.m8` | query, target, evalue, bits, alntmscore. Canonical models only, bare accessions, real E values, unmasked | 4 |
 | `results/seq_hits.m8` | query, target, evalue, bits, method (diamond or phmmer). Unmasked | 4 |
 | `results/hits_masked.parquet` | query, target, evalue, bits, alntmscore, method. Both hit lists after masking. alntmscore is 0 for sequence hits | 5 |
 | `results/predictions.parquet` | query, prediction, type (ec, pfam or go_terms), score, method | 6 |
@@ -137,34 +137,56 @@ Role 4. Step 7, plus the demo and the writeup. Open, this is next.
 
 ### Step 4 (done)
 
-First full run 2026-09-12 on Swiss-Prot 2026_03. All 12 known controls get a non-self
-structural hit. 6 of the 8 sequence dark queries get a Foldseek hit, the two that do not
-are P64581 and Q9VVR0. Full write up in `docs/notes.md`.
+Corrected run 2026-10-06 on Swiss-Prot 2026_03. After the step 5 mask, all 12 known
+controls keep a structural hit and 1 of the 8 sequence dark queries does, Q65196. The
+first run's 6 of 8 counted hits before masking. Full write up in `docs/notes.md`.
 
 HMMER is phmmer against the reference proteome, not hmmscan against Pfam, so its targets
-are reference proteins that step 5 can mask and step 6 can transfer from. `max_seqs` is
-raised at runtime to the largest cluster plus 500. The config value of 1000 is below the
-largest cluster and should be bumped.
+are reference proteins that step 5 can mask and step 6 can transfer from.
 
-In: `queries.fasta`, `queries/models/*.cif`, `reference/proteome.fasta`,
-`results/reference.dmnd` (already built, reuse it).
+In: `queries.tsv`, `queries.fasta`, `queries/models/*.cif`, `reference/proteome.fasta`,
+`results/reference.dmnd` (already built, reuse it), `results/clusters.tsv`.
 
 Out: `results/foldseek_hits.m8` (query, target, evalue, bits, alntmscore) and
 `results/seq_hits.m8` (query, target, evalue, bits, method).
 
-Reference structures are not in `resources/`. Pull the prebuilt Foldseek database:
+Reference structures are not in `resources/`. Pull the prebuilt Foldseek database, 2.4 GB:
 
 ```bash
 foldseek databases Alphafold/Swiss-Prot resources/foldseek_db tmp
 ```
 
-- TM-score is not in Foldseek's default output. Use `--alignment-type 1` or add
-  `alntmscore` to `--format-output`.
-- `-k` must clear 1,663, the largest cluster. Step 3 used largest plus 500.
-- Do not mask. Step 5 owns that. Hand over every hit.
-- Targets must be bare accessions. The Foldseek database may use `AF-P00698-F1`.
+- Foldseek runs 3Di+AA, `alignment_type: 2`, so `evalue` is a real E value. TM-score
+  comes from `alntmscore`. Not `--alignment-type 1`, TM-align mode writes TM-score into
+  the evalue column.
+- One E value cut for all three tools, 0.001.
+- Foldseek `max_seqs` is 20,000, a prefilter cap per query. At 2,169 EGFR filled it and
+  lost ERBB3 and ERBB4. DIAMOND `-k` is the largest cluster plus 500, same rule as step 3,
+  2,169 on the current clusters.
+- Targets are canonical models of reference proteins, as bare accessions. Isoform models
+  like `AF-P00698-2-F1` and accessions missing from `clusters.tsv` are dropped, not
+  stripped.
+- A query in the database with no Foldseek rows at all is searched again with repeat
+  masking off. P64581, one long helix, needs it.
+- Do not mask. Step 5 owns that. Hand over every hit on a reference protein.
 - No AlphaFold model means ProstT5 mode, not ESMFold. All 24 queries have one.
 - DIAMOND settings are in `config.yaml` under `search.diamond`. Match step 3.
+
+The hit files are not in git. Rerun step 4, about a minute once the database is
+down. Run it alone: without `--allowed-rules` snakemake redoes steps 2 and 3 first, see
+`docs/notes.md`.
+
+```bash
+snakemake results/foldseek_hits.m8 results/seq_hits.m8 --cores 4 --allowed-rules search
+```
+
+For steps 5 and 6:
+
+- `evalue` is a real E value in both files, lower is better. `bits` does not compare
+  across tools, rank within a method.
+- `alntmscore` reads slightly above 1 on near identical alignments, max 1.01, an off by
+  one in Foldseek's normalisation. Clip at 1 before it feeds a score.
+- 4.5% of the reference has no AlphaFold model, so structure cannot reach it. Sequence can.
 
 ### Steps 5 and 6 (done)
 

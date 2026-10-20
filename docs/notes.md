@@ -98,33 +98,96 @@ Decisions:
   `seq_hits.m8` targets have to be reference proteins so step 5 can mask them by cluster and
   step 6 can transfer their labels. hmmscan returns Pfam families, which fit neither. phmmer
   is also the profile baseline the outline asks for, more sensitive than DIAMOND.
-- `max_seqs` is raised at runtime to clear the largest cluster (largest + 500, same rule as
-  step 3). Config `foldseek.max_seqs` is 1000, below the largest cluster 1663, so on its own
-  it could let step 5 mask out every hit for a big family query like GroEL. Bump the config
-  value at the next meeting.
-- Targets are normalised to bare accessions. Foldseek's AlphaFold database uses
-  `AF-P00698-F1-model_v4`; the query models are named by accession.
+- Foldseek runs 3Di+AA, its default (`alignment_type: 2`), so `evalue` is a real E value
+  under the same 0.001 cut as DIAMOND and phmmer. TM-score still comes out as `alntmscore`.
+  The first run used TM-align mode (`alignment_type: 1`). That mode still applies `-e` to
+  the 3Di+AA pass that picks candidates (lysozyme gives 149 rows at `-e 0.001` and 219 at
+  `-e 10`), then writes (qTM+tTM)/2 into the evalue column and qTM x 100 into bits. So self
+  hits read 1.0, no row sat under 0.001 and the file had no real E values to compare with
+  DIAMOND and phmmer. Sorting that column as an E value would have ranked hits backwards.
+- Targets are canonical AlphaFold models of reference proteins, as bare accessions. The
+  database holds 550,129 canonical models and 40,054 isoform models (`AF-P04637-2-F1`).
+  Isoforms are dropped, not stripped. The reference is canonical only, so DIAMOND and
+  phmmer never see them, and an isoform has no cluster for step 5 to mask. The first run
+  stripped them onto the canonical accession, which gave duplicate rows, 14 of them extra
+  self rows where a query hit its own isoform (Q8GW20 hits AF-Q8GW20-2). The cost of
+  dropping is 31 query and protein pairs only reachable through an isoform, 29 on known
+  controls (EGFR 11, beta-2 microglobulin 10, p53 6, trypsin 2) and 2 on Q5UQH4. No
+  sequence dark query loses one.
+- Accessions missing from `clusters.tsv` are dropped too. The database is UniProt 2025_03
+  and 41 of its accessions have left Swiss-Prot since. Five were hit, O28045, O28821,
+  O43930, P34635 and Q10029.
+- Foldseek `max_seqs` is 20,000. It caps the prefilter per query, and isoform models take
+  slots before they are dropped. At 2,169, largest cluster plus 500, EGFR filled the cap
+  and lost ERBB3 and ERBB4, its best hits outside its cluster. At 20,000 EGFR returns 5,691
+  rows, 99.5% of what a 50,000 cap gives, and no query comes close. The script warns if a
+  query fills the cap. DIAMOND `-k` stays at the step 3 rule, 2,169, so it still matches the
+  screen. It cuts EGFR's weakest hits only.
+- A query in the database with no Foldseek rows at all gets one retry with repeat masking
+  off (`rescue_mask_n_repeat`). P64581 is 101 aa of mostly one helix. Its 3Di string is 79%
+  runs of V. The prefilter masks runs longer than 6 when it builds the target index, so its
+  own entry and its family's had nothing left to seed on and the first pass found nothing,
+  not even itself. TM-align mode failed it at every setting tried. The retry finds itself
+  and P64583, both in its cluster, so after masking it is still dark, but as a result now,
+  not a failed search. A query that is not in the database is not retried, nothing there
+  to find. A precomputed index (`foldseek createindex`) bakes the masking in, so the retry
+  only works without one, which is how this repo runs.
+- The script refuses `alignment_type: 1` and any row above the E value cut, so the TM-align
+  mistake cannot come back quietly.
 - No masking here. Self hits and cluster homologs stay in the files, step 5 removes them.
 
-First full run, 2026-09-12, macOS arm64, reviewed Swiss-Prot 2026_03 (575,748 sequences,
-77,605 clusters, largest 1669). Reproduces step 3 exactly: 12/12 known still findable after
-masking, 8/24 sequence dark, same four false-dark (C0HK94, O16887, P34452, Q5UQH4).
+Caveats:
 
-Step 4 result:
+- 25,660 reference proteins (4.5%) have no model in the Foldseek database, including all
+  five members of Q65196's cluster. Sequence search can reach targets structure cannot,
+  never the other way round. Step 7 should say so.
+- Q5UQH4 and Q65196 are not in the database, so they have no self hit. Both are viral, and
+  their query models are ColabFold v1.5.2 predictions from BFVD and Viro3D that AlphaFold DB
+  hosts, not DeepMind AlphaFold runs.
+- `alntmscore` reads slightly above 1 on near identical alignments, 287 rows including all
+  22 self hits, max 1.01. Foldseek divides by the aligned span less one, so a full length
+  self hit on 101 residues reads 101/100. Clip at 1 in step 6. These are the best hits, not
+  suspect ones.
+- Steps 2 and 3 here were rebuilt locally, 77,605 clusters with largest 1,669, against
+  Tyler's freeze of 77,625 and 1,663. The md5s in `manifest.tsv` do not match. The hit lists
+  only depend on clustering through DIAMOND's `-k`, 2,169 here against 2,163. The step 5
+  preview below does depend on it, so step 5 should mask with one shared `clusters.tsv`.
 
-- 12/12 known controls get a non-self structural hit. Positive controls pass.
-- 6 of the 8 sequence-dark queries get a foldseek hit, structure reaching where masked
-  sequence search finds nothing: Q9NWQ9, Q8IYJ2, P76498, Q8GW20, Q502G5, Q65196. The two
-  that do not, P64581 and Q9VVR0, get no structural hit either. This is the preview of the
-  core result, step 7 scores it against the truth labels.
-- max_seqs was raised to 2169 at runtime (largest cluster 1669 + 500). The config value of
-  1000 sits below the largest cluster, so on its own step 5 could mask out every hit for a
-  big-family query. Bump the config value.
-- foldseek 9335 hits, sequence 14825 hits. Both files match the contract, bare accessions,
-  no AF- leak, self hits and cluster homologs left in for step 5.
+Run, 2026-10-06, macOS arm64, 4 threads, 1 min 2 s for the whole rule. Foldseek
+10.941cd33, DIAMOND 2.2.6, HMMER 3.4. AlphaFold DB v6 (UniProt 2025_03) against reviewed
+Swiss-Prot 2026_03 (575,748 sequences):
+
+- Foldseek 12,313 hits over all 24 queries. Dropped 1,809 isoform rows and 5 rows not in
+  the reference, no duplicates. Every row at or under E 0.001.
+- Sequence 14,825 hits, DIAMOND 6,475 and phmmer 8,350, byte identical to the first run.
+  DIAMOND matches the step 3 screen pair for pair and lands on its n_hits_masked for 24/24.
+- Preview of the step 5 rule, hits not labels:
+  - known controls with a Foldseek hit, 12/12
+  - sequence dark with a Foldseek hit, 1/8, Q65196
+  - sequence dark with a phmmer hit, 0/8
+- Q65196 (ASFV E301R) keeps 188 structural hits after masking, all DNA sliding clamps: 96
+  PCNA, eukaryotic and archaeal, 61 bacterial beta clamps (DnaN) and 31 checkpoint clamp
+  subunits (RAD9, RAD1, HUS1). The top hits are PCNA at E 4e-17. Its five sequence hits
+  are all in its own cluster. A lead for step 6, not a confirmed function, the dark set
+  has no truth labels, and PCNA and DnaN carry different labels.
+
+Correction. The first run's notes said 6 of the 8 sequence dark queries get a Foldseek hit.
+That counted every non self hit before masking, in TM-align mode where the evalue column
+held TM scores. With the step 5 rule applied it was 3 of 8, and with real E values it is 1
+of 8. Use the numbers above.
 
 Gotcha for the group: `fetch_reference` times out on the full download. Its requests call has
 a 600s read timeout and UniProt's stream endpoint takes over ten minutes to prepare the full
 reviewed set before sending a byte, so it never starts. Worked around by pulling the static
 `uniprot_sprot.fasta.gz` from the UniProt FTP (same 2026_03 release) and running
 `fetch_reference --normalize-only`. The timeout needs raising, or the fetch needs to page.
+`--normalize-only` only rewrites the FASTA headers. It leaves `labels.tsv` alone, so after a
+`--taxon` test run the labels are still the test set. Check its row count against
+`proteome.fasta` before step 6.
+
+Gotcha for the group: asking snakemake for the step 4 outputs reruns steps 2 and 3 every
+time. `02_cluster.smk`
+takes `queries.tsv` as input and step 3 rewrites `queries.tsv`, so it always looks newer
+than `clusters.tsv`. `ancient()` on that input would stop it. Until then run step 4 alone,
+`snakemake results/foldseek_hits.m8 results/seq_hits.m8 --cores 4 --allowed-rules search`,
+or call `search.py` directly.
