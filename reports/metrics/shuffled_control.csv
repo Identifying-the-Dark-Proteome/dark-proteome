@@ -1,0 +1,10 @@
+method,type,precision_real,recall_real,f1_real,precision_shuffled,recall_shuffled,f1_shuffled
+diamond,ec,0.5714,1.0,0.7273,0.0,0.0,0.0
+diamond,pfam,0.7857,0.9167,0.8462,0.0,0.0,0.0
+diamond,go_terms,0.3505,0.4454,0.3923,0.0551,0.1485,0.0804
+phmmer,ec,0.5,1.0,0.6667,0.0,0.0,0.0
+phmmer,pfam,0.7333,0.9167,0.8148,0.0,0.0,0.0
+phmmer,go_terms,0.34,0.4454,0.3856,0.0581,0.1528,0.0842
+foldseek,ec,0.5,0.75,0.6,0.0,0.0,0.0
+foldseek,pfam,0.7333,0.9167,0.8148,0.0,0.0,0.0
+foldseek,go_terms,0.3559,0.4367,0.3922,0.0552,0.1441,0.0798
