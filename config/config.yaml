@@ -73,6 +73,9 @@ reference:
 cluster:
   min_seq_id: 0.3              # mmseqs threshold for a close homolog
   coverage: 0.8
+  frozen: "resources/frozen/clusters.tsv.gz"   # committed. mmseqs does not give the
+                               # same clusters twice, so step 2 copies this file and
+                               # only reclusters with --recluster, see cluster_reference.py
 
 
 ### Queries ###
@@ -81,6 +84,7 @@ queries:
   n: 200                       # start small, raise for the full run
   seed: 670
   dev_fraction: 0.3            # tuning split, test is not touched until week 9
+  freeze: "reports/metrics/freeze.tsv"   # committed md5s, step 3 fails if a run differs
 
 
 ### Search ###
@@ -101,6 +105,8 @@ search:
   diamond:
     sensitivity: "--very-sensitive"    # match the step 3 screen
     evalue: 0.001
+    max_target_seqs: 20000     # -k for the step 3 screen and step 4, same cap as foldseek
+                               # at largest cluster plus 500 egfr filled it, 2169 hits
   hmmer:
     evalue: 0.001
     tool: "phmmer"             # query against the reference, not hmmscan against pfam

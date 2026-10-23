@@ -516,8 +516,9 @@ def main():
 
     if do_seq:
         if not args.reuse:
+            k = max(int(search["diamond"]["max_target_seqs"]), floor)
             run_diamond(args.queries_fasta, args.dmnd, diamond_out,
-                        search["diamond"], floor, threads)
+                        search["diamond"], k, threads)
             run_phmmer(args.queries_fasta, args.reference, phmmer_tbl,
                        search["hmmer"], threads)
         if not (diamond_out.exists() and phmmer_tbl.exists()):
