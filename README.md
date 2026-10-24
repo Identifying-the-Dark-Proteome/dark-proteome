@@ -74,13 +74,21 @@ snakemake --use-conda --cores 4 results/predictions.parquet
 
 Flags. `fetch_reference.py --taxon 83333` restricts to *E. coli* for a fast test.
 `--normalize-only` rewrites FASTA headers without re-downloading.
-`cluster_reference.py --convert-only` skips MMseqs2. `build_queries.py --screen-only`
+`cluster_reference.py --convert-only` converts an existing MMseqs2 output. `build_queries.py --screen-only`
 reuses an existing screen. `search.py --reuse` reprocesses raw output without searching
 again, `--foldseek-only` and `--seq-only` run one side. Everything caches, rerunning is cheap.
 
 `fetch_reference.py` times out on the full Swiss-Prot download. Until that is fixed, pull
 `uniprot_sprot.fasta.gz` from the UniProt FTP into `resources/reference/` and run
 `fetch_reference.py --normalize-only`. Details in `docs/notes.md`.
+
+The clusters are frozen. MMseqs2 does not give the same clusters twice on Swiss-Prot,
+two runs differed in about 6% of clusters and trypsin's went from 322 members to 202. So
+step 2 copies the committed `resources/frozen/clusters.tsv.gz` and never reclusters on its
+own. `cluster_reference.py --recluster` runs MMseqs2 and reports how far it drifted from the
+freeze, add `--freeze` to replace it. Step 3 checks its md5s against the committed
+`reports/metrics/freeze.tsv` and fails if they differ. `build_queries.py --refreeze` accepts
+a deliberate change. Either one, commit the file and tell the group.
 
 `python workflow/scripts/status.py` prints where the pipeline stands.
 
@@ -119,7 +127,9 @@ Do not change a schema without telling everyone.
 | `results/clusters.tsv` | accession, cluster_id | 2 |
 | `results/reference.dmnd` | DIAMOND database of the reference | 3 |
 | `results/dark_screen.m8` | qseqid, sseqid, pident, length, evalue, bitscore | 3 |
-| `reports/metrics/manifest.tsv` | file, md5. The freeze | 3 |
+| `resources/frozen/clusters.tsv.gz` | accession, cluster_id. Committed, the frozen clusters | 2 |
+| `reports/metrics/manifest.tsv` | file, md5. This run | 3 |
+| `reports/metrics/freeze.tsv` | file, md5. Committed, the freeze | 3 |
 | `results/foldseek_hits.m8` | query, target, evalue, bits, alntmscore. Canonical models only, bare accessions, real E values, unmasked | 4 |
 | `results/seq_hits.m8` | query, target, evalue, bits, method (diamond or phmmer). Unmasked | 4 |
 | `results/hits_masked.parquet` | query, target, evalue, bits, alntmscore, method. Both hit lists after masking. alntmscore is 0 for sequence hits | 5 |

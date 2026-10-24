@@ -14,7 +14,7 @@
 # resources/queries/queries.tsv     rewritten with cluster, split and dark columns
 # results/reference.dmnd            diamond database, role 2 reuses this in step 4
 # results/dark_screen.m8            the raw screen hits
-# reports/metrics/manifest.tsv      md5 of the frozen files, committed
+# reports/metrics/manifest.tsv      md5 of this run's frozen files
 
 ### Notes ###
 
@@ -23,7 +23,8 @@
 # same answer as masking, without waiting for step 5
 # -k must exceed the biggest cluster or a large family masks out every hit
 # the split is seeded, config queries.seed and queries.dev_fraction
-# once this runs the query set is frozen, rebuilding changes every result
+# reports/metrics/freeze.tsv is the committed freeze, the rule fails if a run differs
+# a deliberate change: build_queries.py --refreeze, commit freeze.tsv, tell the group
 
 
 rule build_queries:

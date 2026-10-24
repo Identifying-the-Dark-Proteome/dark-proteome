@@ -112,6 +112,29 @@ def load_hits(path):
     return by_query
 
 
+### Freeze ###
+
+def check_freeze(rows, freeze, refreeze):
+    # manifest.tsv is this run, freeze.tsv is the committed answer
+    # they are separate files because snakemake deletes a rule's outputs before it runs
+    if refreeze or not freeze.exists():
+        write_tsv(rows, freeze, ["file", "md5"])
+        why = "--refreeze" if refreeze else "no freeze yet"
+        print(f"\n{why}, wrote {freeze}, commit it and tell the group")
+        return True
+    want = {r["file"]: r["md5"] for r in read_tsv(freeze)}
+    got = {r["file"]: r["md5"] for r in rows}
+    bad = sorted(f for f in set(want) | set(got) if want.get(f) != got.get(f))
+    if not bad:
+        print(f"\nmatches the freeze in {freeze}")
+        return True
+    print(f"\nFREEZE BROKEN, these differ from {freeze}:")
+    for f in bad:
+        print(f"  {f}  frozen {want.get(f, '-')}  this run {got.get(f, '-')}")
+    print("if the change is on purpose, rerun build_queries.py with --refreeze")
+    return False
+
+
 ### Main ###
 
 def main():
@@ -125,6 +148,8 @@ def main():
     ap.add_argument("--metrics", default="reports/metrics")
     ap.add_argument("--screen-only", action="store_true",
                     help="rerun the analysis on an existing dark_screen.m8")
+    ap.add_argument("--refreeze", action="store_true",
+                    help="accept this run's md5s as the new freeze")
     args = ap.parse_args()
 
     with open(args.config) as fh:
@@ -150,7 +175,9 @@ def main():
         print("every query should be in reviewed swiss-prot, check the fasta headers")
 
     # -k must clear the biggest cluster or masking eats every hit
-    max_targets = max(max(sizes.values(), default=0) + 500, 1000)
+    # config sets the cap, the same one step 4 uses, the cluster floor only raises it
+    floor = max(sizes.values(), default=0) + 500
+    max_targets = max(int(cfg["search"]["diamond"]["max_target_seqs"]), floor)
 
     ### Screen ###
 
@@ -209,8 +236,9 @@ def main():
     metrics.mkdir(parents=True, exist_ok=True)
     frozen = [Path(args.queries), Path("resources/queries/truth_labels.tsv"),
               Path(args.clusters)]
-    write_tsv([{"file": str(p), "md5": md5(p)} for p in frozen if p.exists()],
-              metrics / "manifest.tsv", ["file", "md5"])
+    rows = [{"file": str(p), "md5": md5(p)} for p in frozen if p.exists()]
+    write_tsv(rows, metrics / "manifest.tsv", ["file", "md5"])
+    freeze_ok = check_freeze(rows, Path(cfg["queries"]["freeze"]), args.refreeze)
 
     ### Report ###
 
@@ -237,7 +265,9 @@ def main():
     if surprises:
         print(f"\ncalled dark but diamond finds a homolog: {' '.join(surprises)}")
         print("these are not sequence dark, report them separately or drop them")
-    print(f"\nfrozen in {metrics / 'manifest.tsv'}, do not rebuild without saying so")
+    print(f"\nmd5s in {metrics / 'manifest.tsv'}, freeze in {cfg['queries']['freeze']}")
+    if not freeze_ok:
+        sys.exit(1)
 
 
 if __name__ == "__main__":

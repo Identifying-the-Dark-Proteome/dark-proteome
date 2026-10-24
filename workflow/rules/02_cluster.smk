@@ -13,7 +13,10 @@
 ### Notes ###
 
 # mmseqs easy-cluster, thresholds live in config under cluster
-# needs mmseqs on PATH, no native windows build, use WSL2
+# mmseqs does not give the same clusters twice, so the clusters are frozen
+# this rule copies resources/frozen/clusters.tsv.gz, it does not recluster
+# to recluster on purpose: cluster_reference.py --recluster, add --freeze to keep it
+# mmseqs only needed for --recluster, no native windows build, use WSL2
 # the fasta must be keyed by bare accession, step 1 normalises the headers
 # a query and everything sharing its cluster_id comes out of the reference
 # in step 5, that is what makes the benchmark leakage safe
@@ -22,6 +25,7 @@
 rule cluster_reference:
     input:
         fasta="resources/reference/proteome.fasta",
+        frozen=config["cluster"]["frozen"],
         queries="resources/queries/queries.tsv",
     output:
         clusters="results/clusters.tsv",

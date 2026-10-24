@@ -2,6 +2,7 @@
 # (use dir/* rather than dir/ so the .gitkeep placeholder still tracks)
 resources/*
 !resources/.gitkeep
+!resources/frozen/
 results/*
 !results/.gitkeep
 .snakemake/
