@@ -2,9 +2,10 @@
 
 ### What this does ###
 
-# builds the two sets of proteins we test the pipeline with
-#   known - well characterised, we know the answer, these get scored
+# builds the three sets of proteins we test the pipeline with
+#   known - twelve well characterised controls, we know the answer, these get scored
 #   dark  - uncharacterised, nobody knows the answer, these go in the demo
+#   bench - the scored benchmark, sampled by select_benchmark.py, see config
 # pulls sequence, labels and the alphafold model for every one of them
 # holds the known labels back in truth_labels.tsv so step 7 has something to score
 
@@ -16,7 +17,8 @@
 ### Notes ###
 
 # download only, we never run alphafold
-# both sets are fixed lists in the config, chosen once and written down
+# known and dark are fixed lists in the config, bench is the committed
+# config/benchmark.tsv, all three chosen once and written down
 # the dark set was picked with a one off script kept outside the repo,
 # the selection rule is recorded in the config comments
 # dark proteins have no truth labels, that is the point, step 7 skips them
@@ -27,6 +29,7 @@ import argparse
 import csv
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import requests
@@ -93,6 +96,17 @@ def fetch_model(acc, model_dir):
             "af_version": rec.get("latestVersion", "")}
 
 
+### Bench ###
+
+def read_bench(path):
+    # the committed list from select_benchmark.py, empty until that has run
+    if not path.exists():
+        print(f"{path} not found, no bench set. run select_benchmark.py first")
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        return [r["accession"] for r in csv.DictReader(fh, delimiter="\t")]
+
+
 ### Writers ###
 
 def write_fasta(rows, path):
@@ -123,20 +137,27 @@ def main():
     args = ap.parse_args()
 
     with open(args.config) as fh:
-        cfg = yaml.safe_load(fh)["query_sets"]
+        full_cfg = yaml.safe_load(fh)
+    cfg = full_cfg["query_sets"]
 
     known_accs = cfg["known"]
     dark_accs = cfg["dark"]["accessions"]
     cutoff = cfg.get("plddt_split", 70)
+    bench_on = full_cfg["benchmark"].get("enabled", True)
+    bench_accs = read_bench(Path(full_cfg["benchmark"]["accessions"])) if bench_on else []
+    if not bench_on:
+        print("benchmark.enabled is false, known and dark only")
 
-    print(f"known: {len(known_accs)}   dark: {len(dark_accs)}")
+    print(f"known: {len(known_accs)}   dark: {len(dark_accs)}   bench: {len(bench_accs)}")
     if args.preview:
         print("  known " + " ".join(known_accs))
         print("  dark  " + " ".join(dark_accs))
+        print(f"  bench {len(bench_accs)} from the benchmark file")
         print("\npreview only, nothing downloaded")
         return
 
-    wanted = [(a, "known") for a in known_accs] + [(a, "dark") for a in dark_accs]
+    wanted = ([(a, "known") for a in known_accs] + [(a, "dark") for a in dark_accs]
+              + [(a, "bench") for a in bench_accs])
 
     outdir = Path(args.outdir)
     model_dir = outdir / "models"
@@ -168,10 +189,10 @@ def main():
             "structure_class": ("" if p == "" else
                                 "folded" if float(p) >= cutoff else "disordered"),
             # dark proteins have no answer to check against, step 7 must skip them
-            "scoreable": "yes" if which == "known" else "no",
+            "scoreable": "no" if which == "dark" else "yes",
         })
 
-        if which == "known":
+        if which != "dark":
             truth.append(row)
 
         time.sleep(PAUSE)
@@ -190,11 +211,11 @@ def main():
     low = [q["accession"] for q in queries
            if q["mean_plddt"] != "" and float(q["mean_plddt"]) < cutoff]
 
-    print(f"\nknown: {sum(1 for q in queries if q['set'] == 'known')}   "
-          f"dark: {sum(1 for q in queries if q['set'] == 'dark')}   "
-          f"models: {n_model}/{len(queries)}")
+    counts = Counter(q["set"] for q in queries)
+    print(f"\nknown: {counts['known']}   dark: {counts['dark']}   "
+          f"bench: {counts['bench']}   models: {n_model}/{len(queries)}")
     print(f"organisms: {len(organisms)}")
-    print(f"truth labels written for the {len(truth)} known proteins only")
+    print(f"truth labels written for the {len(truth)} known and bench proteins")
     if low:
         print(f"below pLDDT {cutoff}, likely disordered: {' '.join(low)}")
     if missing:

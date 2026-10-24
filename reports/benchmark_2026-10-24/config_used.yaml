@@ -1,0 +1,198 @@
+##### Dark proteome config #####
+
+### Notes ###
+
+# every parameter lives here, nothing hard coded in a rule or a script
+# thresholds get written down before we look at results, not after
+
+
+### Query sets ###
+
+# two sets, they do different jobs
+#   known - well characterised, we know the answer, step 7 scores these
+#   dark  - uncharacterised, nobody knows the answer, these are the demo
+# the dark set has no truth labels, that is the whole point
+
+query_sets:
+
+  # twelve well characterised proteins, verified against uniprot 2026-09-05
+  # spread across enzyme classes, non enzymes, sizes and one disordered case
+  known:
+    - P00698   # lysozyme C, chicken, EC 3.2.1.17
+    - P00760   # trypsin, bovine, EC 3.4.21.4
+    - P00918   # carbonic anhydrase 2, human, EC 4.2.1.1
+    - P04406   # GAPDH, human, EC 1.2.1.12
+    - P00374   # dihydrofolate reductase, human, EC 1.5.1.3
+    - P02144   # myoglobin, human, sperm whale P02185 has no experimental GO
+    - P69905   # hemoglobin alpha, human, same fold as myoglobin
+    - P0A6F5   # GroEL, E. coli
+    - P0AEX9   # maltose binding protein, E. coli
+    - P04637   # p53, human, partly disordered
+    - P00533   # EGFR, human, 1210 aa, the big one
+    - P61769   # beta-2 microglobulin, human, 119 aa, the small one
+
+  # hand picked, one or two per clade, seven clades and four kingdoms
+  # selected from reviewed uniprot entries named "Uncharacterized protein",
+  # rejecting any with a characterised pfam family, requiring mean plddt >= 70
+  # six carry DUF only pfam hits, six have no pfam at all, report them apart
+  # 64 candidates were rejected for carrying a real pfam family, which says
+  # most "uncharacterised" proteins are not sequence dark at all
+  dark:
+    accessions:
+      - Q9NWQ9   #  78.9 pLDDT, Homo sapiens
+      - Q8IYJ2   #  70.0 pLDDT, Homo sapiens, right on the threshold
+      - P64581   #  71.5 pLDDT, Escherichia coli K12
+      - P76498   #  90.0 pLDDT, Escherichia coli K12
+      - Q8GW20   #  73.3 pLDDT, Arabidopsis thaliana
+      - C0HK94   #  71.2 pLDDT, Drosophila melanogaster
+      - Q9VVR0   #  75.7 pLDDT, Drosophila melanogaster
+      - Q502G5   #  89.1 pLDDT, Danio rerio
+      - O16887   #  85.2 pLDDT, Caenorhabditis elegans
+      - P34452   #  85.4 pLDDT, Caenorhabditis elegans
+      - Q5UQH4   #  76.1 pLDDT, Acanthamoeba polyphaga mimivirus
+      - Q65196   #  91.5 pLDDT, African swine fever virus
+
+  # used to label structure_class in queries.tsv
+  plddt_split: 70
+
+
+### Reference set ###
+
+# the brief says start from the swiss-prot alphafold subset, so we do
+# sequences and labels come from uniprot, structures come from the
+# prebuilt foldseek database, see step 4
+# taxon null = all of swiss-prot, set a taxid only for a fast test run
+
+reference:
+  uniprot_release: "2026_03"   # pin it, a newer release changes every result
+  taxon: null
+
+
+### Clustering ###
+
+cluster:
+  min_seq_id: 0.3              # mmseqs threshold for a close homolog
+  coverage: 0.8
+  frozen: "resources/frozen/clusters.tsv.gz"   # committed. mmseqs does not give the
+                               # same clusters twice, so step 2 copies this file and
+                               # only reclusters with --recluster, see cluster_reference.py
+
+
+### Queries ###
+
+queries:
+  seed: 670
+  dev_fraction: 0.3            # tuning split, test is not touched until week 9
+  freeze: "reports/metrics/freeze.tsv"   # committed md5s, step 3 fails if a run differs
+
+
+### Benchmark ###
+
+# the third query set, bench. the scored benchmark the brief asks for
+# twelve known controls are too few to say anything, and the dark set has no
+# truth labels, so the sequence dark subset with truth comes from here
+# sampled from the reference by select_benchmark.py, run once, list committed
+# step 7 calls a bench protein sequence dark when masked diamond and phmmer find
+# nothing, the headline uplift is measured on those
+
+benchmark:
+  accessions: "config/benchmark.tsv"   # written by select_benchmark.py, committed
+  n: 200
+  seed: 670
+  length: [50, 1000]           # aa, keeps step 4 fast and drops fragments
+  min_go_experimental: 1       # truth needs at least one experimental GO term
+  min_plddt: 70                # same cut as the dark set
+  small_max: 10                # cluster size bounds for the strata below
+  strata:                      # share of n per cluster size stratum
+    singleton: 0.5             # over sampled, most likely to come out sequence dark
+    small: 0.3                 # 2 to small_max members
+    large: 0.2                 # above small_max
+  enrich:                      # select_benchmark.py --enrich, run once after the main draw
+    n: 100                     # pre screened sequence dark proteins to add
+    pool: 4000                 # random clusters screened with masked diamond
+    max_cluster: 50            # only clusters this small, keeps the screen exact and fast
+
+
+### Search ###
+
+search:
+  foldseek:
+    evalue: 10                 # foldseek's default. searched wide once, the cut that is
+                               # used is transfer.foldseek.max_evalue, tuned on dev.
+                               # was 0.001, which left 46 of 102 sequence dark bench
+                               # proteins with no foldseek label at all
+    max_seqs: 20000            # prefilter cap per query. never below the largest cluster
+                               # plus 500, and high enough that egfr, the biggest family,
+                               # does not fill it. at 2169 it did and lost erbb3 and erbb4
+    alignment_type: 2          # 3di+aa, the foldseek default, so evalue is a real e value
+                               # 1 is tmalign, it writes TM-score into the evalue column
+    rescue_mask_n_repeat: 1000 # a query in the database with no rows at all is retried
+                               # with repeat masking off, null turns the retry off
+    database: "Alphafold/Swiss-Prot"   # name for foldseek databases
+    database_version: "v6 2025_03"     # the release the step 4 hits came from, warns if not
+    db_path: "resources/foldseek_db"   # where that download lives
+  diamond:
+    sensitivity: "--very-sensitive"    # match the step 3 screen
+    evalue: 0.001
+    max_target_seqs: 20000     # -k for the step 3 screen and step 4, same cap as foldseek
+                               # at largest cluster plus 500 egfr filled it, 2169 hits
+  hmmer:
+    evalue: 0.001
+    tool: "phmmer"             # query against the reference, not hmmscan against pfam
+
+
+### Transfer ###
+
+transfer:
+  top_hits: 10                 # how many surviving hits vote on a label
+  scheme: "share"              # share, share_q or max_q, see transfer.py
+  min_tm: 0.0                  # foldseek hits below this TM-score are dropped
+  # tuned on dev with tune_transfer.py, 2026-10-24, reports/metrics/tuning.csv
+  # no setting moved dev Fmax by more than 0.005 for foldseek or 0.004 for diamond,
+  # so top_hits and min_tm stay at the original values
+  # foldseek uses share_q, same dev Fmax as share (0.458 both) and a better calibrated
+  # score, dev calibration error 0.10 against 0.16. sequence keeps share, share_q
+  # cost it 0.02 Fmax on dev, and the baseline keeps its best setting
+  foldseek:
+    scheme: "share_q"
+    # e value cut and hits, tuned on dev 2026-10-24 with the search at e 10, Fmax
+    # weighted by proteins per label type. best is e 0.1 with 5 hits: dev GO 0.38 and
+    # Pfam 0.27, up from 0.36 and 0.25 at the old e 0.001, and 72% of dev sequence dark
+    # proteins get a label, up from 48%. e 10 loses Pfam badly
+    # a first pick, e 1, TM 0.5, 25 hits, came from an unweighted mean that let EC with
+    # 6 dev proteins decide. it lost Pfam on test, 0.22 to 0.17, which is how the
+    # weighting problem was found. the next test number has been seen once, say so
+    max_evalue: 0.1
+    min_tm: 0.0
+    top_hits: 5
+
+
+### Calibrate ###
+
+calibrate:
+  min_labels: 100              # a method and label type with fewer dev labels than this
+                               # is calibrated on all of that method's dev labels
+
+
+### Evaluate ###
+
+evaluate:
+  go_truth: "experimental"     # experimental or all. electronic GO is often assigned by
+                               # sequence similarity, scoring against it favours sequence
+  bootstrap: 1000              # resamples for the 95% intervals
+  seed: 670
+  go_obo: "resources/reference/go-basic.obo"   # GO parents for go_tree scoring
+  go_obo_url: "http://purl.obolibrary.org/obo/go/go-basic.obo"
+
+
+threads: 12
+
+
+### Report ###
+
+report:
+  pfam_clans: "resources/reference/Pfam-A.clans.tsv.gz"   # Pfam family names, and clans
+  pfam_clans_url: "https://ftp.ebi.ac.uk/pub/databases/Pfam/current_release/Pfam-A.clans.tsv.gz"
+  enzyme: "resources/reference/enzyme.dat"                # EC names
+  enzyme_url: "https://ftp.expasy.org/databases/enzyme/enzyme.dat"
+  blind_set: "known"           # query set blind_run.py strips and reruns

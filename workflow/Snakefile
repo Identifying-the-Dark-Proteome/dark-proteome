@@ -14,8 +14,15 @@ configfile: "config/config.yaml"
 rule all:
     input:
         "reports/metrics/metrics.csv",
+        "reports/metrics/uplift.csv",
+        "reports/metrics/fmax.csv",
+        "reports/metrics/fmax_uplift.csv",
+        "reports/metrics/calibration.csv",
+        "reports/metrics/shuffled_control.csv",
         "reports/figures/uplift.png",
         "reports/figures/calibration.png",
+        "reports/figures/dark_coverage.png",
+        "reports/predictions/report.tsv",
 
 
 include: "rules/01_data.smk"
@@ -25,3 +32,4 @@ include: "rules/04_search.smk"
 include: "rules/05_mask.smk"
 include: "rules/06_transfer.smk"
 include: "rules/07_evaluate.smk"
+include: "rules/08_report.smk"

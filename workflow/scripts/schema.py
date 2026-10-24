@@ -29,12 +29,12 @@ LABEL_COLUMNS = [
 
 QUERY_COLUMNS = [
     "accession",
-    "set",              # known or dark
+    "set",              # known, dark or bench
     "has_model",
     "mean_plddt",
     "n_go_experimental",
     "structure_class",  # folded or disordered, split on mean plddt
-    "scoreable",        # yes for known, no for dark, step 7 reads this
+    "scoreable",        # yes for known and bench, no for dark, step 7 reads this
 ]
 
 TRUTH_COLUMNS = [

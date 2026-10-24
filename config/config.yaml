@@ -81,17 +81,49 @@ cluster:
 ### Queries ###
 
 queries:
-  n: 200                       # start small, raise for the full run
   seed: 670
   dev_fraction: 0.3            # tuning split, test is not touched until week 9
   freeze: "reports/metrics/freeze.tsv"   # committed md5s, step 3 fails if a run differs
+
+
+### Benchmark ###
+
+# the third query set, bench. the scored benchmark the brief asks for
+# twelve known controls are too few to say anything, and the dark set has no
+# truth labels, so the sequence dark subset with truth comes from here
+# sampled from the reference by select_benchmark.py, run once, list committed
+# step 7 calls a bench protein sequence dark when masked diamond and phmmer find
+# nothing, the headline uplift is measured on those
+
+benchmark:
+  enabled: false               # off, the group runs the 12 known and 12 dark only.
+                               # true adds the 300 bench proteins, about an hour more.
+                               # results with it on are in reports/benchmark_2026-10-24
+  accessions: "config/benchmark.tsv"   # written by select_benchmark.py, committed
+  n: 200
+  seed: 670
+  length: [50, 1000]           # aa, keeps step 4 fast and drops fragments
+  min_go_experimental: 1       # truth needs at least one experimental GO term
+  min_plddt: 70                # same cut as the dark set
+  small_max: 10                # cluster size bounds for the strata below
+  strata:                      # share of n per cluster size stratum
+    singleton: 0.5             # over sampled, most likely to come out sequence dark
+    small: 0.3                 # 2 to small_max members
+    large: 0.2                 # above small_max
+  enrich:                      # select_benchmark.py --enrich, run once after the main draw
+    n: 100                     # pre screened sequence dark proteins to add
+    pool: 4000                 # random clusters screened with masked diamond
+    max_cluster: 50            # only clusters this small, keeps the screen exact and fast
 
 
 ### Search ###
 
 search:
   foldseek:
-    evalue: 0.001              # same cut as diamond and phmmer
+    evalue: 10                 # foldseek's default. searched wide once, the cut that is
+                               # used is transfer.foldseek.max_evalue, tuned on dev.
+                               # was 0.001, which left 46 of 102 sequence dark bench
+                               # proteins with no foldseek label at all
     max_seqs: 20000            # prefilter cap per query. never below the largest cluster
                                # plus 500, and high enough that egfr, the biggest family,
                                # does not fill it. at 2169 it did and lost erbb3 and erbb4
@@ -116,6 +148,56 @@ search:
 
 transfer:
   top_hits: 10                 # how many surviving hits vote on a label
+  scheme: "share"              # share, share_q or max_q, see transfer.py
+  min_tm: 0.0                  # foldseek hits below this TM-score are dropped
+  # tuned on dev with tune_transfer.py, 2026-10-24, reports/metrics/tuning.csv
+  # no setting moved dev Fmax by more than 0.005 for foldseek or 0.004 for diamond,
+  # so top_hits and min_tm stay at the original values
+  # foldseek uses share_q, same dev Fmax as share (0.458 both) and a better calibrated
+  # score, dev calibration error 0.10 against 0.16. sequence keeps share, share_q
+  # cost it 0.02 Fmax on dev, and the baseline keeps its best setting
+  foldseek:
+    scheme: "share_q"
+    # e value cut and hits, tuned on dev 2026-10-24 with the search at e 10, Fmax
+    # weighted by proteins per label type. best is e 0.1 with 5 hits: dev GO 0.38 and
+    # Pfam 0.27, up from 0.36 and 0.25 at the old e 0.001, and 72% of dev sequence dark
+    # proteins get a label, up from 48%. e 10 loses Pfam badly
+    # a first pick, e 1, TM 0.5, 25 hits, came from an unweighted mean that let EC with
+    # 6 dev proteins decide. it lost Pfam on test, 0.22 to 0.17, which is how the
+    # weighting problem was found. the next test number has been seen once, say so
+    max_evalue: 0.1
+    min_tm: 0.0
+    top_hits: 5
+
+
+### Calibrate ###
+
+calibrate:
+  min_labels: 100              # a method and label type with fewer dev labels than this
+                               # is calibrated on all of that method's dev labels
+  curves: "reports/metrics/calibration_curves.tsv"   # fitted on the benchmark, committed.
+                               # read back when benchmark.enabled is false
+
+
+### Evaluate ###
+
+evaluate:
+  go_truth: "experimental"     # experimental or all. electronic GO is often assigned by
+                               # sequence similarity, scoring against it favours sequence
+  bootstrap: 1000              # resamples for the 95% intervals
+  seed: 670
+  go_obo: "resources/reference/go-basic.obo"   # GO parents for go_tree scoring
+  go_obo_url: "http://purl.obolibrary.org/obo/go/go-basic.obo"
 
 
 threads: 4
+
+
+### Report ###
+
+report:
+  pfam_clans: "resources/reference/Pfam-A.clans.tsv.gz"   # Pfam family names, and clans
+  pfam_clans_url: "https://ftp.ebi.ac.uk/pub/databases/Pfam/current_release/Pfam-A.clans.tsv.gz"
+  enzyme: "resources/reference/enzyme.dat"                # EC names
+  enzyme_url: "https://ftp.expasy.org/databases/enzyme/enzyme.dat"
+  blind_set: "known"           # query set blind_run.py strips and reruns
