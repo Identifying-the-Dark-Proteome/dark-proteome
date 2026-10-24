@@ -112,6 +112,15 @@ def load_hits(path):
     return by_query
 
 
+### Bench ###
+
+def bench_sources(path):
+    # accession -> random or dark_enriched, files from before enrichment are all random
+    if not path.exists():
+        return {}
+    return {r["accession"]: r.get("source") or "random" for r in read_tsv(path)}
+
+
 ### Freeze ###
 
 def check_freeze(rows, freeze, refreeze):
@@ -199,6 +208,26 @@ def main():
     n_dev = round(len(known) * cfg["queries"]["dev_fraction"])
     dev = set(known[:n_dev])
 
+    # bench gets its own rng so adding it leaves the known split untouched
+    # split inside each cluster size stratum so dev and test both get singletons
+    # dark_enriched proteins get a second rng, so adding them leaves the random
+    # 200's split exactly as it was
+    source = bench_sources(Path(cfg["benchmark"]["accessions"]))
+    small_max = cfg["benchmark"]["small_max"]
+    for src, seed in (("random", cfg["benchmark"]["seed"]),
+                      ("dark_enriched", f"{cfg['benchmark']['seed']}-enrich")):
+        rng_bench = random.Random(seed)
+        strata = defaultdict(list)
+        for q in sorted(queries, key=lambda q: q["accession"]):
+            if q["set"] == "bench" and source.get(q["accession"], "random") == src:
+                n = sizes.get(cluster_of.get(q["accession"], ""), 0)
+                strata["singleton" if n == 1 else "small" if n <= small_max
+                       else "large"].append(q["accession"])
+        for s in sorted(strata):
+            accs = strata[s]
+            rng_bench.shuffle(accs)
+            dev |= set(accs[:round(len(accs) * cfg["queries"]["dev_fraction"])])
+
     ### Per query ###
 
     for q in queries:
@@ -221,7 +250,7 @@ def main():
         q["best_pident_masked"] = f"{best['pident']:.1f}" if best else ""
         # nothing survives the mask above threshold, so sequence search has failed
         q["sequence_dark"] = "yes" if best is None else "no"
-        q["split"] = ("dev" if acc in dev else "test") if q["set"] == "known" else ""
+        q["split"] = ("dev" if acc in dev else "test") if q["set"] != "dark" else ""
 
     columns = ["accession", "set", "split", "has_model", "mean_plddt",
                "n_go_experimental", "structure_class", "scoreable",
@@ -262,6 +291,13 @@ def main():
     if len(still_found) == 0 and n_known:
         print("  none survive, so the known set is fully dark once masked")
         print("  that is the artificial darkness the brief asks for")
+    bench = [q for q in queries if q["set"] == "bench"]
+    if bench:
+        n_dark = sum(1 for q in bench if q["sequence_dark"] == "yes")
+        print(f"bench set: {n_dark}/{len(bench)} sequence dark after masking, "
+              f"the subset the headline is measured on")
+        if n_dark < 20:
+            print("  under 20, the headline uplift will have wide intervals")
     if surprises:
         print(f"\ncalled dark but diamond finds a homolog: {' '.join(surprises)}")
         print("these are not sequence dark, report them separately or drop them")

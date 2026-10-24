@@ -2,33 +2,50 @@
 
 ### Owner: Role 4 ###
 
+rule fetch_go:
+    output:
+        obo=config["evaluate"]["go_obo"]
+    conda:
+        "../envs/environment.yaml"
+    shell:
+        "python workflow/scripts/go_tree.py --config config/config.yaml"
+
+
 rule evaluate_metrics:
     input:
-        predictions="results/predictions.parquet",
+        obo=config["evaluate"]["go_obo"],
+        predictions="results/predictions_calibrated.parquet",
+        hits="results/hits_masked.parquet",
         truth="resources/queries/truth_labels.tsv",
         queries="resources/queries/queries.tsv",
         script="workflow/scripts/evaluate.py"
     output:
-        metrics="reports/metrics/metrics.csv"
+        metrics="reports/metrics/metrics.csv",
+        uplift="reports/metrics/uplift.csv",
+        fmax="reports/metrics/fmax.csv",
+        fmax_uplift="reports/metrics/fmax_uplift.csv",
+        calibration="reports/metrics/calibration.csv"
     conda:
         "../envs/environment.yaml"
     shell:
-        "python workflow/scripts/evaluate.py"
+        "python workflow/scripts/evaluate.py --config config/config.yaml"
 
 
 rule plot_evaluation:
     input:
-        predictions="results/predictions.parquet",
+        metrics="reports/metrics/metrics.csv",
+        predictions="results/predictions_calibrated.parquet",
         truth="resources/queries/truth_labels.tsv",
         queries="resources/queries/queries.tsv",
         script="workflow/scripts/plot_evaluation.py"
     output:
         uplift="reports/figures/uplift.png",
-        calibration="reports/figures/calibration.png"
+        calibration="reports/figures/calibration.png",
+        dark="reports/figures/dark_coverage.png"
     conda:
         "../envs/environment.yaml"
     shell:
-        "python workflow/scripts/plot_evaluation.py"
+        "python workflow/scripts/plot_evaluation.py --config config/config.yaml"
 
 
 rule shuffle_reference_labels:

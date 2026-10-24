@@ -19,7 +19,7 @@ search misses?
 | 4 | Structures and search. Foldseek, DIAMOND, phmmer. | 2 | `04_search.smk` | done |
 | 5 | Mask self hits and close homologs. | 3 | `05_mask.smk` | done |
 | 6 | Transfer GO, EC and Pfam with a confidence score. | 3 | `06_transfer.smk` | done |
-| 7 | Evaluate. Uplift over the baseline, calibration. | 4 | `07_evaluate.smk` | open |
+| 7 | Evaluate. Uplift over the baseline, calibration. | 4 | `07_evaluate.smk` | done |
 
 ## Setup
 
@@ -48,7 +48,8 @@ Foldseek crawls in step 4, move `resources/` across.
 Run in this order, each one needs the last.
 
 ```bash
-python workflow/scripts/fetch_queries.py --config config/config.yaml      # 40s
+python workflow/scripts/select_benchmark.py --config config/config.yaml   # once only, list is committed
+python workflow/scripts/fetch_queries.py --config config/config.yaml      # a few minutes with the bench set
 python workflow/scripts/fetch_reference.py --config config/config.yaml    # 8 min, 350 MB
 python workflow/scripts/cluster_reference.py --config config/config.yaml  # 5 min
 python workflow/scripts/build_queries.py --config config/config.yaml      # 5 min
@@ -212,7 +213,7 @@ hits. So 1.0 means every top hit agrees.
 A DUF hit is not a recovered annotation. Six of the dark twelve hit families with no
 function attached. Names in `reports/metrics/pfam_names.tsv`.
 
-### Step 7 (next, Role 4)
+### Step 7 (done, Role 4, extended for the bench set)
 
 In: `results/predictions.parquet` (query, prediction, type, score, method),
 `resources/queries/queries.tsv` (set, split, scoreable, structure_class, sequence_dark),
@@ -236,11 +237,57 @@ minutes, step 4 needs the Foldseek database download first.
 - A query missing from `predictions.parquet` got no surviving hit. Count it as no
   prediction, not as wrong.
 
-`scoreable` is yes for known, no for dark. Only scoreable rows go in `metrics.csv`.
+`scoreable` is yes for known and bench, no for dark. Only scoreable rows go in `metrics.csv`.
 `structure_class` is folded or disordered, split at pLDDT 70. Report split on it.
 
 Open decision: Q9NWQ9, P64581, P76498 and Q8GW20 are dark but have experimental GO
 terms, so they are partly scoreable. Decide before writing the evaluation.
+
+### The benchmark (bench set)
+
+Off by default, `benchmark.enabled: false`. A normal run tests the 12 known and 12 dark
+proteins only, with the same settings the benchmark tuned. Calibration uses the curves
+fitted on the benchmark, `reports/metrics/calibration_curves.tsv`. The full benchmark
+results are kept in `reports/benchmark_2026-10-24/`. Set `enabled: true` and rerun from
+`fetch_queries` to reproduce them, `build_queries.py --refreeze` included.
+
+
+The 12 known controls are too few to say anything, and the dark set has no truth
+labels, so neither can carry the headline. The bench set is the benchmark the brief
+asks for: 200 Swiss-Prot proteins with experimental GO and an AlphaFold model at pLDDT
+70 or above, one per frozen cluster, half from singleton clusters. Selected once by
+`select_benchmark.py`, committed as `config/benchmark.tsv`, rule in `config.yaml`.
+
+The random 200 gave only 28 sequence dark proteins. `select_benchmark.py --enrich` adds
+100 more, screened with the same masked DIAMOND search as step 3 and checked the same way,
+marked `dark_enriched` in `config/benchmark.tsv`. They count only in the sequence dark
+subset. The all and sequence found numbers come from the random 200.
+
+Step 7 calls a scored protein sequence dark when masked DIAMOND and phmmer both return
+nothing. The headline is in `reports/metrics/uplift.csv`: Foldseek F1 minus the best
+sequence method's F1 on bench test proteins that are sequence dark, with a 95%
+bootstrap interval. GO is scored against experimental terms only (`evaluate.go_truth`),
+since electronic GO is often itself assigned by sequence similarity.
+
+`fmax.csv` and `fmax_uplift.csv` score the same predictions the CAFA way. A score
+threshold is swept and the best F kept for each method, and `ec_tree` and `go_tree` give
+credit for a correct parent term. `go_tree` needs `go-basic.obo`, which the `fetch_go`
+rule downloads.
+
+Step 6 settings were tuned on dev with `tune_transfer.py`, results in
+`reports/metrics/tuning.csv`. Neither the number of top hits nor a TM-score cut changed
+dev Fmax by more than 0.005, so they stay at the original values. Foldseek labels use
+`share_q`, which scales the agreement score by the best hit's TM-score: same dev Fmax,
+better calibrated. The sequence baseline keeps its best setting, `share`.
+
+Step 6b, `calibrate.py`, turns each transfer score into the chance the label is right,
+fitted on dev with isotonic regression per method and label type. On test it cuts
+calibration error from about 0.2 to under 0.04 for every method. Step 7 scores the
+calibrated file and adds `combined`: every label any method gave, at the highest
+calibrated chance. That is the answer an app would give.
+
+`uplift.png` is the headline figure. `dark_coverage.png` is the old coverage figure for
+the uncharacterised dark set, coverage only, no accuracy.
 
 ## Working on it
 

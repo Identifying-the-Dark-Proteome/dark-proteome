@@ -25,6 +25,8 @@
 
 
 rule fetch_queries:
+    input:
+        bench=config["benchmark"]["accessions"],
     output:
         fasta="resources/queries/queries.fasta",
         labels="resources/queries/labels.tsv",

@@ -1,23 +1,19 @@
-"""Compare real and shuffled annotation transfers on known test proteins."""
+"""Compare real and shuffled annotation transfers on known and bench test proteins."""
 
+import sys
 from pathlib import Path
+
 import pandas as pd
+import yaml
+
+sys.path.insert(0, str(Path(__file__).parent))
+from evaluate import load_truth
 
 TRUTH = "resources/queries/truth_labels.tsv"
 QUERIES = "resources/queries/queries.tsv"
 REAL = "results/predictions.parquet"
 SHUFFLED = "results/shuffled_control/predictions.parquet"
 OUTPUT = "reports/metrics/shuffled_control.csv"
-
-
-def parse_labels(value):
-    if pd.isna(value):
-        return set()
-    return {
-        x.strip()
-        for x in str(value).split(";")
-        if x.strip()
-    }
 
 
 def evaluate(path, truth, test_ids):
@@ -33,9 +29,7 @@ def evaluate(path, truth, test_ids):
             tp = fp = fn = 0
 
             for accession in sorted(test_ids):
-                actual = parse_labels(
-                    truth.loc[accession, label_type]
-                )
+                actual = truth.get(accession, {}).get(label_type, set())
 
                 if not actual:
                     continue
@@ -70,11 +64,13 @@ def evaluate(path, truth, test_ids):
 
 
 def main():
-    truth = pd.read_csv(TRUTH, sep="\t").set_index("accession")
+    with open("config/config.yaml") as fh:
+        go_truth = yaml.safe_load(fh).get("evaluate", {}).get("go_truth", "experimental")
+    truth = load_truth(TRUTH, go_truth)
     queries = pd.read_csv(QUERIES, sep="\t")
 
     test_ids = set(queries.loc[
-        (queries["set"] == "known")
+        (queries["set"].isin(["known", "bench"]))
         & (queries["split"] == "test")
         & (queries["scoreable"] == "yes"),
         "accession"
