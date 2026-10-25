@@ -201,3 +201,12 @@ report:
   enzyme: "resources/reference/enzyme.dat"                # EC names
   enzyme_url: "https://ftp.expasy.org/databases/enzyme/enzyme.dat"
   blind_set: "known"           # query set blind_run.py strips and reruns
+
+
+### App ###
+
+app:
+  work: "results/app"          # one folder per query: hits, predictions, report.md
+  uniparc_lookup: true         # a sequence not in swiss-prot is looked up in uniparc online
+  hits_shown: 10               # hits listed per method
+  go_shown: 12                 # GO terms listed per aspect

@@ -20,3 +20,4 @@ dependencies:
   - matplotlib
   - requests
   - pyyaml
+  - streamlit>=1.65    # the app, app/app.py. older ones break with starlette 1.8+
