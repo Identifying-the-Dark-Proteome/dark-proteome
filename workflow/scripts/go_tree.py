@@ -44,6 +44,7 @@ class GoTree:
         self.parents = defaultdict(set)
         self.primary = {}
         self.names = {}
+        self.namespaces = {}
         self.version = ""
         self._memo = {}
         current = None
@@ -66,6 +67,8 @@ class GoTree:
                     continue
                 elif key == "name":
                     self.names[current] = value
+                elif key == "namespace":
+                    self.namespaces[current] = value
                 elif key == "alt_id":
                     self.primary[value] = current
                 elif key == "is_a":
@@ -77,6 +80,10 @@ class GoTree:
 
     def name(self, term):
         return self.names.get(self.primary.get(term, term), "")
+
+    def namespace(self, term):
+        # molecular_function, biological_process or cellular_component
+        return self.namespaces.get(self.primary.get(term, term), "")
 
     def ancestors(self, term):
         # the term itself and everything above it, roots removed

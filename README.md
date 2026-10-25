@@ -11,11 +11,11 @@ search misses, and how far can its confidence be trusted?
 
 ## Results
 
-From the 300 protein benchmark, `reports/benchmark_2026-10-24/`. Test split only, 95%
-bootstrap intervals, Fmax.
+300 protein benchmark, test split, Fmax with 95% bootstrap intervals. Full results in
+`reports/benchmark_2026-10-24/`.
 
-Sequence dark test proteins, where masked DIAMOND and phmmer find nothing. Sequence scores
-0 here, so these are the uplift.
+On sequence dark proteins, where masked DIAMOND and phmmer find nothing, structure is the
+only answer:
 
 | Label | Proteins | Structure Fmax |
 |---|---|---|
@@ -23,89 +23,64 @@ Sequence dark test proteins, where masked DIAMOND and phmmer find nothing. Seque
 | EC, parent levels count | 15 | 0.36 (0.17 to 0.56) |
 | Pfam | 60 | 0.18 (0.10 to 0.30) |
 
-- 58 of the 73 get a structural answer at all. 15 get none.
-- Where sequence works, sequence is better. Structure alone trails by 0.07 to 0.14.
-- The combined answer, every method's labels at the best calibrated chance, ties the best
-  sequence method on ordinary proteins and keeps the structural gain on dark ones.
-- Calibration error on test, raw score to calibrated: Foldseek 0.20 to 0.02, DIAMOND
-  0.21 to 0.02, phmmer 0.22 to 0.03. A calibrated 0.7 is right about 70% of the time.
-- Shuffled label control: every F1 0.03 or below. Nothing leaks.
+- 58 of the 73 get a structural answer at all.
+- Where sequence works, it beats structure by 0.07 to 0.14. The combined answer ties the
+  best sequence method there and keeps the structural gain on dark proteins.
+- Calibration cuts the error on test about tenfold, 0.20 raw to 0.02 for Foldseek and
+  similar for DIAMOND and phmmer. A calibrated 0.7 is right about 70% of the time.
+- Shuffled labels score 0.03 or below. Nothing leaks.
+- Blind run on the 12 known proteins, names, accessions and organisms stripped: Pfam right
+  12 of 12, EC right to all four levels 5 of 7, a right GO term in the top five for 11 of
+  12. `reports/predictions/blind_known.md`.
 
-Blind run on the 12 known controls, `reports/predictions/blind_known.md`. Names,
-accessions and organisms stripped from every input, calls written before the key was
-opened.
-
-- Pfam right 12 of 12. EC right to all four levels 5 of 7. 11 of 12 have a right GO term
-  in their top five.
-- Labels identical to the unblinded run, 1,478 of 1,478, scores identical.
-
-Limits.
-
-- 73 dark test proteins, so the intervals are wide.
-- Test was looked at once before the final Foldseek E value cut was chosen. The setting
-  was still picked on dev.
-- GO truth is experimental terms only and incomplete, so GO numbers are a floor.
-- On the 8 known test proteins alone the calibrated scores look worse than raw. They are
-  famous, richly annotated proteins, not a calibration sample. Use the benchmark numbers.
+Limits: only 73 dark test proteins, so the intervals are wide. GO truth is experimental
+terms only, so GO numbers are a floor. Test was looked at once before the final Foldseek
+E value cut was picked on dev. On the 8 known test proteins alone calibrated scores look
+worse than raw, they are famous, richly annotated proteins, so use the benchmark numbers.
 
 ## Steps
 
-| # | Step | Role | Rule file | Status |
-|---|------|------|-----------|--------|
-| 1 | Get the data. Query sets and the reference. | 1 | `01_data.smk` | done |
-| 2 | Cluster the reference. Frozen. | 1 | `02_cluster.smk` | done |
-| 3 | Build the query set, dark flag, dev/test split, freeze. | 1 | `03_queries.smk` | done |
-| 4 | Search. Foldseek, DIAMOND, phmmer. | 2 | `04_search.smk` | done |
-| 5 | Mask self hits and close homologs. | 3 | `05_mask.smk` | done |
-| 6 | Transfer GO, EC and Pfam with a score. | 3 | `06_transfer.smk` | done |
-| 6b | Calibrate the score into a chance of being right. | 3 | `06_transfer.smk` | done |
-| 7 | Evaluate. Fmax, uplift, calibration, shuffled control. | 4 | `07_evaluate.smk` | done |
-| 8 | Prediction report, and the blind run. | 4 | `08_report.smk` | done |
+| # | Step | Rule |
+|---|---|---|
+| 1 | Get the query sets and the Swiss-Prot reference | `01_data.smk` |
+| 2 | Cluster the reference, frozen | `02_cluster.smk` |
+| 3 | Build the query set, dark flag, dev and test split | `03_queries.smk` |
+| 4 | Search with Foldseek, DIAMOND and phmmer | `04_search.smk` |
+| 5 | Mask self hits and close homologs | `05_mask.smk` |
+| 6 | Transfer GO, EC and Pfam with a score | `06_transfer.smk` |
+| 6b | Calibrate the score into a chance of being right | `06_transfer.smk` |
+| 7 | Evaluate: Fmax, uplift, calibration, shuffled control | `07_evaluate.smk` |
+| 8 | Prediction report and blind run | `08_report.smk` |
 
 ## Setup
 
-Needs Linux. MMseqs2, Foldseek, DIAMOND and HMMER have no Windows build.
-
-On Windows, `wsl --install` in admin PowerShell. Your drives mount under `/mnt`, so
-`cd` to wherever you cloned this. Set your git name and email inside WSL, it does not
-inherit them. On Mac and Linux nothing extra is needed.
-
-Miniconda if you do not have it: https://docs.conda.io/en/latest/miniconda.html
+Needs Linux. The search tools have no Windows build, so on Windows use WSL:
+`wsl --install` in an admin PowerShell, then set your git name and email inside it.
 
 ```bash
 conda env create -f workflow/envs/environment.yaml
 conda activate dark-proteome
-which mmseqs foldseek diamond phmmer
-```
-
-All four must resolve inside the environment. Versions pinned in
-`workflow/envs/lock.yaml`.
-
-Reference structures are not in `resources/`. Pull the prebuilt Foldseek database once,
-2.4 GB:
-
-```bash
 foldseek databases Alphafold/Swiss-Prot resources/foldseek_db tmp
 ```
 
-Working under `/mnt` is about 40% slower than the Linux filesystem. If Foldseek crawls,
-move `resources/` across.
+The last line pulls the AlphaFold Swiss-Prot database once, 2.4 GB. Exact versions are
+pinned in `workflow/envs/lock.yaml`. Under `/mnt` in WSL everything runs about 40% slower,
+so move `resources/` to the Linux side if Foldseek crawls.
 
 ## Running it
 
 ```bash
 snakemake --use-conda --cores 4
-```
-
-Runs steps 1 to 8 on the 12 known and 12 dark proteins. Then the blind run, not a rule
-because it searches again on stripped inputs:
-
-```bash
 python workflow/scripts/blind_run.py --config config/config.yaml --set known
 python workflow/scripts/blind_run.py --config config/config.yaml --set dark
 ```
 
-By hand, in order:
+Snakemake runs steps 1 to 8 on the 12 known and 12 dark proteins. The blind runs search
+again on stripped inputs, so they sit outside Snakemake.
+`python workflow/scripts/status.py` shows where the pipeline stands.
+
+<details>
+<summary>Steps by hand, and flags</summary>
 
 ```bash
 python workflow/scripts/fetch_queries.py --config config/config.yaml
@@ -122,35 +97,29 @@ python workflow/scripts/plot_evaluation.py --config config/config.yaml
 python workflow/scripts/report.py --config config/config.yaml
 ```
 
-`fetch_reference.py` times out on the full Swiss-Prot download. Pull
-`uniprot_sprot.fasta.gz` from the UniProt FTP into `resources/reference/` and run
-`fetch_reference.py --normalize-only`. Details in `docs/notes.md`.
-
-Flags.
-
+- `fetch_reference.py` times out on the full Swiss-Prot download. Put
+  `uniprot_sprot.fasta.gz` from the UniProt FTP in `resources/reference/` and run it with
+  `--normalize-only`. Details in `docs/notes.md`.
 - `fetch_reference.py --taxon 83333` restricts to *E. coli* for a fast test.
-- `cluster_reference.py --recluster` runs MMseqs2 and reports the drift from the freeze,
-  `--freeze` keeps it.
+- `cluster_reference.py --recluster` reclusters and reports the drift, `--freeze` keeps it.
 - `build_queries.py --refreeze` accepts a deliberate change to the freeze.
-- `search.py --reuse` reprocesses raw output, `--foldseek-only` and `--seq-only` run one
+- `search.py --reuse` reprocesses raw output. `--foldseek-only` and `--seq-only` run one
   side.
-- `python workflow/scripts/status.py` prints where the pipeline stands.
+
+</details>
 
 ### The freeze
 
-MMseqs2 does not give the same clusters twice on Swiss-Prot. Two runs differed in about 6%
-of clusters, trypsin's went from 322 members to 202. Step 2 copies the committed
-`resources/frozen/clusters.tsv.gz` and never reclusters on its own. Step 3 checks its md5s
-against `reports/metrics/freeze.tsv` and fails if they differ. Change either one on
-purpose, commit it, tell the group.
+MMseqs2 gives different clusters from run to run, about 6% differ on Swiss-Prot. Step 2
+copies the committed `resources/frozen/clusters.tsv.gz`, and step 3 stops if the md5s
+differ from `reports/metrics/freeze.tsv`. Change either on purpose, commit it, tell the
+group.
 
 ### The benchmark
 
-Off by default, `benchmark.enabled: false` in `config/config.yaml`. A normal run is the 24
-queries only, with the settings the benchmark tuned and the calibration it fitted,
-`reports/metrics/calibration_curves.tsv`.
-
-To reproduce the benchmark, about an hour more:
+Off by default, `benchmark.enabled: false` in `config/config.yaml`. A normal run uses the
+settings and calibration curves the benchmark produced. To reproduce it, about an hour
+more:
 
 ```bash
 # set benchmark.enabled: true in config/config.yaml
@@ -159,44 +128,27 @@ python workflow/scripts/build_queries.py --config config/config.yaml --refreeze
 snakemake --cores 4
 ```
 
-What it is.
-
-- 200 Swiss-Prot proteins drawn at random, one per frozen cluster, each with experimental
-  GO and an AlphaFold model at pLDDT 70 or above. `select_benchmark.py`, list committed
-  as `config/benchmark.tsv`.
-- The random 200 gave 28 sequence dark proteins, too few. `select_benchmark.py --enrich`
-  added 100 screened to be dark with the step 3 DIAMOND screen, marked `dark_enriched`.
-  They count only in the sequence dark subset.
-- Requiring experimental GO pulls the sample toward well studied proteins, which are
-  less often dark. 26% of screened singletons were dark, 7% of the bench singletons.
+It is 200 random Swiss-Prot proteins, one per cluster, each with experimental GO and an
+AlphaFold model at pLDDT 70 or above, plus 100 screened to be sequence dark, which count
+only in the dark subset. The list is `config/benchmark.tsv`, made by
+`select_benchmark.py`.
 
 ## Method
 
 ### Masking, steps 3 and 5
 
-A query and every protein in its frozen cluster come out of the reference, MMseqs2 at 30%
-identity and 80% coverage. Same mask on all three hit lists. Sequence dark means nothing
-survives from masked DIAMOND and phmmer.
+A query and its whole frozen cluster, MMseqs2 at 30% identity and 80% coverage, come out
+of all three hit lists. Sequence dark means nothing survives from DIAMOND and phmmer.
 
 ### Search, step 4
 
-- Foldseek 3Di+AA, `alignment_type: 2`, so `evalue` is a real E value. TM score comes
-  from `alntmscore`. Searched wide at E 10, the cut used is set in step 6.
-- DIAMOND `--very-sensitive` and phmmer against the reference, E 0.001. phmmer, not
-  hmmscan against Pfam, so its targets are reference proteins step 5 can mask.
-- Foldseek `max_seqs` and DIAMOND `-k` are 20,000. At 2,169 EGFR filled the cap and lost
-  ERBB3 and ERBB4.
-- Targets are canonical models, bare accessions. Isoform models are dropped.
-- A query with no Foldseek rows is retried with repeat masking off. P64581, one long
-  helix, needs it.
-- `alntmscore` reads slightly above 1 on near identical alignments. Clipped at 1.
-- 4.5% of the reference has no AlphaFold model, so structure cannot reach it.
+Foldseek 3Di+AA against AlphaFold Swiss-Prot, DIAMOND `--very-sensitive` and phmmer
+against Swiss-Prot. Foldseek and DIAMOND keep up to 20,000 hits so big families are not
+cut short. 4.5% of the reference has no AlphaFold model, so structure cannot reach it.
 
 ### Transfer, step 6
 
-Top surviving hits per query and method vote on each label. Foldseek ranked by TM score,
-sequence by E value. Settings in `config.yaml` under `transfer`, tuned on dev with
-`tune_transfer.py`, grid in `reports/metrics/tuning.csv`.
+The top surviving hits vote on each label. Settings tuned on dev with `tune_transfer.py`:
 
 | | Foldseek | DIAMOND, phmmer |
 |---|---|---|
@@ -204,56 +156,61 @@ sequence by E value. Settings in `config.yaml` under `transfer`, tuned on dev wi
 | Top hits | 5 | 10 |
 | Score | `share_q` | `share` |
 
-- `share` is the summed bit or TM score of the top hits carrying a label over the total.
-  1.0 means every top hit agrees.
-- `share_q` is `share` times the best hit's TM score, so a lone weak hit scores low.
-- Foldseek E 0.001 to 0.1 took dev sequence dark coverage from 48% to 72% with no loss in
-  Fmax. E 10 lost Pfam.
-- Tuned on Fmax weighted by proteins per label type. An unweighted mean let EC, 6 dev
-  proteins, outvote GO and Pfam.
+`share` is the summed bit or TM score of the hits carrying a label over the total.
+`share_q` multiplies it by the best hit's TM score, so a lone weak hit scores low.
 
 ### Calibration, step 6b
 
-`calibrate.py` maps each score to the chance the label is right, isotonic regression per
-method and label type, fitted on dev. Order within a method is kept, so Fmax barely moves.
-With the benchmark off there are 4 dev proteins, so the saved benchmark curves are used.
+Isotonic regression per method and label type maps each score to the chance the label is
+right, fitted on the benchmark dev split and saved in
+`reports/metrics/calibration_curves.tsv`. The combined answer takes each label at its
+highest calibrated chance across the three methods.
 
 ### Evaluation, step 7
 
-- Truth: EC and Pfam from UniProt, GO experimental evidence only, `evaluate.go_truth`.
-  Electronic GO is often itself assigned by sequence similarity.
-- Fmax, the CAFA score. A threshold is swept over the score and the best F kept per
-  method. `f1_at_dev_tau` applies the dev threshold to test.
-- `ec_tree` and `go_tree` count a correct parent term. GO parents from `go-basic.obo`,
-  release logged.
-- Headline is uplift on sequence dark proteins, Foldseek or combined minus the best
-  sequence method, paired bootstrap.
-- `combined` is every label any method gave at its highest calibrated chance. What an app
-  would return.
-- Shuffled control: labels shuffled across the reference before transfer. Metrics must
-  collapse.
+Truth is UniProt EC and Pfam and experimentally supported GO. Fmax, the CAFA score, with
+credit for a correct parent term. The headline is the uplift on sequence dark proteins
+with a paired bootstrap, checked against a shuffled label control.
 
 ### Report and blind run, step 8
 
-`report.py` writes, per query, the predicted name from the best surviving hit, a sequence
-hit if one survived, a structural one if not, then the top EC, Pfam and GO labels with
-their calibrated chance and source method. The truth is joined after.
+`report.py` writes the predicted name and top labels per query, with the truth joined
+after. `blind_run.py` strips names, accessions and organisms from every input, checks
+nothing leaked, searches again, and writes the calls before the key is opened.
 
-`blind_run.py`:
+<details>
+<summary>Method details</summary>
 
-1. Seals the set as B01 to B12, key in `results/blind/<set>/key.tsv`.
-2. Writes sequences with the id only and models as bare PDB atom records, then searches
-   every input file for every accession and name. Stops on a hit.
-3. Searches again on the stripped files.
-4. Masks each query's cluster. The only step before grading that reads the key.
-5. Transfers, calibrates and writes the calls before the key is opened again.
-6. Grades, and compares every label with the unblinded run.
+- Foldseek runs 3Di+AA, `alignment_type: 2`, so `evalue` is a real E value, and searches
+  wide at E 10. The cut used is set in step 6. TM score comes from `alntmscore`, clipped at
+  1 because it reads slightly above on near identical alignments.
+- phmmer, not hmmscan against Pfam, so its targets are reference proteins step 5 can mask.
+- The 20,000 hit cap matters. At 2,169 EGFR filled it and lost ERBB3 and ERBB4.
+- Targets are canonical models with bare accessions, isoform models are dropped. A query
+  with no Foldseek rows is retried with repeat masking off, P64581, one long helix, needs it.
+- Foldseek ranks hits by TM score, sequence by E value. Raising the Foldseek cut from E
+  0.001 to 0.1 took dev sequence dark coverage from 48% to 72% with no loss in Fmax. E 10
+  lost Pfam.
+- Tuning used Fmax weighted by proteins per label type. An unweighted mean let EC, 6 dev
+  proteins, outvote GO and Pfam. The grid is in `reports/metrics/tuning.csv`.
+- Calibration keeps the order within a method, so Fmax barely moves. With the benchmark
+  off there are 4 dev proteins, so the saved curves are used.
+- Electronic GO is left out of the truth because it is often itself assigned by sequence
+  similarity. GO parents come from `go-basic.obo`, release logged. `f1_at_dev_tau` applies
+  the dev threshold to test.
+- `blind_run.py` seals the set as B01 to B12 with the key in `results/blind/<set>/key.tsv`,
+  writes models as bare PDB atom records, and stops if any input still holds an accession
+  or name. The cluster mask is the only step before grading that reads the key. Every
+  label is then compared with the unblinded run.
+
+</details>
 
 ## Layout
 
 ```
 config/config.yaml             every parameter, nothing hard coded in a rule
 config/benchmark.tsv           the benchmark list
+app/app.py                     the Streamlit page
 workflow/
   Snakefile                    wires the steps together
   rules/                       one .smk per step
@@ -271,7 +228,12 @@ docs/notes.md                  what the query sets are and what we found
 
 ## File contract
 
-Do not change a schema without telling everyone.
+Do not change a schema without telling everyone. Accession is the join key everywhere, no
+renaming, no stripping isoform suffixes. Both label files go through
+`workflow/scripts/schema.py`, add columns there.
+
+<details>
+<summary>Every file, its columns and the step that writes it</summary>
 
 | File | Columns | Step |
 |---|---|---|
@@ -298,8 +260,7 @@ Do not change a schema without telling everyone.
 | `reports/metrics/calibration.csv` | calibration error per method, raw and calibrated | 7 |
 | `reports/predictions/report.tsv` | per query, the call, the truth, the verdicts | 8 |
 
-Accession is the join key everywhere. No renaming, no stripping isoform suffixes. Both
-label files go through `workflow/scripts/schema.py`, add columns there.
+</details>
 
 ## Who does what
 
@@ -318,3 +279,54 @@ terms, so they are partly scoreable. Not scored yet.
 - Parameters go in `config/config.yaml`, not in a rule or a script.
 - Say so before you change an interface, not after.
 - One off scripts stay out of the repo. Write the method in `docs/notes.md`.
+
+## App
+
+A web page over the pipeline. Enter a UniProt accession or a protein sequence and get the
+predicted identity and function, each label with its calibrated chance.
+`workflow/scripts/predict_one.py` runs steps 4 to 8 on one protein with the pipeline's own
+code, and `app/app.py` is the page on top of it.
+
+### Running the app
+
+1. Once, in the conda env. A fresh env from `lock.yaml` already has both.
+
+   ```bash
+   conda install -c conda-forge --freeze-installed streamlit=1.59.1 starlette=1.7.0
+   ```
+
+2. Start it from the repo root, then open http://localhost:8501.
+
+   ```bash
+   streamlit run app/app.py --server.headless true
+   ```
+
+3. Enter an accession or paste a sequence, plain or FASTA, and press Predict. About a
+   minute a query. Ctrl+C in the terminal stops the app.
+
+The same prediction from the command line, `--fasta` for a file, `--no-mask` for a full
+search:
+
+```bash
+python workflow/scripts/predict_one.py --accession P00698
+```
+
+### What you get
+
+- The predicted name from the closest surviving hit, and the top EC, Pfam and GO terms
+  with their chance.
+- What Foldseek, DIAMOND and phmmer each said, the hits behind it, and the AlphaFold model
+  coloured by pLDDT.
+- Test mode, on by default, hides the protein's own entry and cluster the way the
+  benchmark did, so a known protein is predicted blind and then checked against UniProt.
+- A sequence is matched to UniProt to get its model. With no match it is searched by
+  sequence only.
+- Each query is saved in `results/app/`. On P00698 the app's hits and labels match the
+  main run exactly.
+
+### Versions
+
+Streamlit 1.59.1 is the newest that fits the pinned pyarrow 25.0.0, and it needs Starlette
+1.7.0, since newer Starlette drops page requests. pyarrow 25.0.0 also crashes Streamlit on
+a rerun, apache/arrow #50471, so `app.py` switches Arrow to the system allocator. The page
+warns if it finds a bad version pair.
