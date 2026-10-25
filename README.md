@@ -254,6 +254,7 @@ their calibrated chance and source method. The truth is joined after.
 ```
 config/config.yaml             every parameter, nothing hard coded in a rule
 config/benchmark.tsv           the benchmark list
+app/app.py                     the Streamlit page
 workflow/
   Snakefile                    wires the steps together
   rules/                       one .smk per step
@@ -262,6 +263,7 @@ workflow/
 resources/                     downloaded data, not in git
 resources/frozen/              the frozen clusters, committed
 results/                       intermediates, not in git
+results/app/                   one folder per app query, not in git
 reports/metrics/               tables, committed
 reports/figures/               figures, committed
 reports/predictions/           prediction report and blind runs, committed
@@ -318,3 +320,84 @@ terms, so they are partly scoreable. Not scored yet.
 - Parameters go in `config/config.yaml`, not in a rule or a script.
 - Say so before you change an interface, not after.
 - One off scripts stay out of the repo. Write the method in `docs/notes.md`.
+
+## App
+
+A web page over the pipeline. A UniProt accession or a protein sequence goes in, the
+predicted identity and function come out, each label with its calibrated chance.
+`workflow/scripts/predict_one.py` runs steps 4 to 8 on one protein with the pipeline's own
+functions. `app/app.py` is the page on top of it.
+
+### Running the app
+
+1. Activate the conda env. A fresh env from `lock.yaml` has Streamlit already. An env made
+   from an older `lock.yaml` needs it once:
+
+   ```bash
+   conda install -c conda-forge --freeze-installed streamlit=1.59.1 starlette=1.7.0
+   ```
+
+2. From the repo root:
+
+   ```bash
+   streamlit run app/app.py --server.headless true
+   ```
+
+3. Open http://localhost:8501. Enter a UniProt accession or paste a sequence, plain or
+   FASTA, and press Predict. About a minute a query, mostly Foldseek and phmmer.
+4. Ctrl+C in the terminal stops it.
+
+`--server.headless true` skips Streamlit's first run email prompt and the attempt to open a
+browser from WSL.
+
+The same prediction without the page:
+
+```bash
+python workflow/scripts/predict_one.py --accession P00698
+python workflow/scripts/predict_one.py --fasta my_protein.fasta
+python workflow/scripts/predict_one.py --accession P00698 --no-mask
+```
+
+### What it does
+
+- An accession fetches the UniProt entry and the AlphaFold model.
+- A sequence is matched to Swiss-Prot by md5, then to the rest of UniProt through UniParc.
+  A match gets that entry's model. No match is searched by sequence only.
+- Foldseek, DIAMOND and phmmer with the step 4 settings. Transfer with the step 6
+  settings, the saved calibration curves, the combined answer, the call from `report.py`.
+- Test mode, on by default. Hides the protein's own entry and its cluster the way the
+  benchmark did, so a known protein is predicted as if it were unknown, then checked
+  against UniProt. `--no-mask` or the toggle turns it off. A protein not in Swiss-Prot
+  has nothing to hide.
+- Each query writes `results/app/<time>_<id>/`, with the hits, the predictions,
+  `report.md` and `result.json`.
+
+### What the page shows
+
+- The predicted name, from the closest surviving hit, and the top EC, Pfam, molecular
+  function and biological process with their chance.
+- GO, Pfam and EC tables. The combined chance, what Foldseek, DIAMOND and phmmer each said
+  alone, and for a protein in UniProt whether its entry has the label.
+- The hits behind it, ranked the way step 6 ranks them.
+- The AlphaFold model coloured by pLDDT, the best structural hit beside it, pLDDT along
+  the sequence. The viewer loads 3Dmol.js from cdnjs, so it needs internet.
+- The check against UniProt with the benchmark's rules, and the benchmark Fmax and
+  calibration error in the sidebar to read a chance against.
+
+### Versions
+
+- Streamlit 1.59.1 is the newest that accepts the pinned pyarrow 25.0.0. Newer ones want
+  a different pyarrow, and conda refuses to move it against the lock.
+- Streamlit 1.59.1 drops page requests under Starlette 1.8 and newer, so Starlette stays
+  at 1.7.0. The page warns when it sees a bad pair, with the command to fix it.
+- pyarrow 25.0.0 segfaults on the page's second run, when a new thread allocates after the
+  one that loaded it has exited, apache/arrow #50471. `app.py` switches Arrow to the
+  system allocator, which avoids it.
+
+### Notes
+
+- The reference loads once per server, so the first query waits a little longer.
+- On P00698 the app's DIAMOND and phmmer hits match the main run's, 152 and 151 targets
+  with identical bit scores, and its labels and calibrated chances are identical.
+- A sequence with no AlphaFold model gets no structure search. ProstT5 could predict one,
+  but it has no TM score and no calibration curve.
