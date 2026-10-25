@@ -422,8 +422,29 @@ def headline(r):
                    "or by structure, to transfer a function from.")
     if r.verdict is not None and r.masked:
         v = r.verdict
-        st.info(f"Check against UniProt, {v['accession']} {v['true_name']}: EC {v['ec_verdict']}, "
-                f"Pfam {v['pfam_verdict']}, GO top five {v['go_verdict']} right.")
+        who = f"{v['accession']} {v['true_name']}"
+        parts = [p for p in (verdict_words("EC", v["ec_verdict"]),
+                             verdict_words("Pfam", v["pfam_verdict"]),
+                             verdict_words("GO", v["go_verdict"])) if p]
+        if parts:
+            st.info(f"Check against UniProt, {who}: {', '.join(parts)}.")
+        else:
+            st.info(f"UniProt has no EC, Pfam or experimental GO for {who}, so there is "
+                    f"nothing to check this call against.")
+
+
+def verdict_value(v):
+    # report.reveal says "no true EC" when uniprot has nothing to grade against
+    return "none in UniProt" if v.startswith(("no true", "no experimental")) else v
+
+
+def verdict_words(kind, v):
+    # one verdict for the check line, None when uniprot has nothing to grade against
+    if v.startswith(("no true", "no experimental")):
+        return None
+    if v == "none predicted":
+        return f"no {kind} predicted"
+    return {"EC": f"EC {v}", "Pfam": f"Pfam {v}", "GO": f"GO top five {v} right"}[kind]
 
 
 def tab_function(r, t, with_truth, n_go):
@@ -542,9 +563,9 @@ def tab_check(r, res, t):
     st.markdown(f"**{e['accession']}, {po.rp.short_name(e['name'])}**, {e['organism']}  \n"
                 f"[Open in UniProt]({link('uniprot', e['accession'])})")
     cols = st.columns(3)
-    cols[0].metric("EC, levels right", v.get("ec_verdict", "-"))
-    cols[1].metric("Pfam, top call", v.get("pfam_verdict", "-"))
-    cols[2].metric("GO, top five right", v.get("go_verdict", "-"))
+    cols[0].metric("EC, levels right", verdict_value(v.get("ec_verdict", "-")))
+    cols[1].metric("Pfam, top call", verdict_value(v.get("pfam_verdict", "-")))
+    cols[2].metric("GO, top five right", verdict_value(v.get("go_verdict", "-")))
     st.caption("GO counts a predicted term as right when it is an experimental term of the "
                "protein or a parent of one, the same rule as the benchmark.")
     rows = []
