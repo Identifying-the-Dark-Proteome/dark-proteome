@@ -12,8 +12,10 @@
 
 # from the repo root, inside the conda env
 #   conda install -c conda-forge --freeze-installed streamlit=1.59.1 starlette=1.7.0   once
-#   streamlit run app/app.py --server.headless true
+#   streamlit run app/app.py
 # then open http://localhost:8501
+# .streamlit/config.toml in the repo root hides the Deploy button and skips the first
+# run prompt. local only, the databases the app needs are not in git
 # a fresh env from lock.yaml already has both. 1.59.1 is the newest streamlit that
 # accepts lock.yaml's pyarrow 25.0.0, and it drops page requests under starlette 1.8
 # and newer, so starlette stays at 1.7.0. pyarrow 25.0.0 segfaults on a rerun, the

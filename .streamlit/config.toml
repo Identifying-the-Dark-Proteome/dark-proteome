@@ -1,0 +1,17 @@
+##### Streamlit settings for app/app.py #####
+
+# streamlit reads this when started from the repo root, streamlit run app/app.py
+
+[server]
+# no first run email prompt, no attempt to open a browser from WSL
+headless = true
+
+[client]
+# hides Deploy, Rerun and Clear cache. the app runs locally only, it needs the
+# foldseek and diamond databases and the swiss-prot files, about 3 GB kept out of
+# git, so streamlit community cloud cannot run it
+toolbarMode = "viewer"
+
+[browser]
+# no usage statistics sent to streamlit
+gatherUsageStats = false
