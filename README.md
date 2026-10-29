@@ -211,6 +211,7 @@ nothing leaked, searches again, and writes the calls before the key is opened.
 config/config.yaml             every parameter, nothing hard coded in a rule
 config/benchmark.tsv           the benchmark list
 app/app.py                     the Streamlit page
+.streamlit/config.toml         Streamlit settings, hides the Deploy button
 workflow/
   Snakefile                    wires the steps together
   rules/                       one .smk per step
@@ -264,11 +265,11 @@ renaming, no stripping isoform suffixes. Both label files go through
 
 ## Who does what
 
-- Role 1, Tyler. Steps 1 to 3, the freeze, the benchmark, scoring, calibration, report and
-  blind run.
+- Role 1, Tyler. Steps 1 to 3, the freeze, the benchmark, scoring, calibration, report,
+  blind run and the app.
 - Role 2, Matt. Step 4.
 - Role 3, Crystal. Steps 5 and 6.
-- Role 4, Roxana. Step 7, the shuffled control, the demo and the writeup.
+- Role 4, Roxana. Step 7, the shuffled control and the writeup.
 
 Open: Q9NWQ9, P64581, P76498 and Q8GW20 are in the dark set but have experimental GO
 terms, so they are partly scoreable. Not scored yet.
@@ -287,6 +288,11 @@ predicted identity and function, each label with its calibrated chance.
 `workflow/scripts/predict_one.py` runs steps 4 to 8 on one protein with the pipeline's own
 code, and `app/app.py` is the page on top of it.
 
+**Local only, do not deploy it.** The app needs the Foldseek and DIAMOND databases and the
+Swiss-Prot files, about 3 GB kept out of git, plus Foldseek, DIAMOND and phmmer, so
+Streamlit Community Cloud cannot run it. `.streamlit/config.toml` hides Streamlit's Deploy
+button, as long as the app is started from the repo root.
+
 ### Running the app
 
 1. Once, in the conda env. A fresh env from `lock.yaml` already has both.
@@ -298,7 +304,7 @@ code, and `app/app.py` is the page on top of it.
 2. Start it from the repo root, then open http://localhost:8501.
 
    ```bash
-   streamlit run app/app.py --server.headless true
+   streamlit run app/app.py
    ```
 
 3. Enter an accession or paste a sequence, plain or FASTA, and press Predict. About a
